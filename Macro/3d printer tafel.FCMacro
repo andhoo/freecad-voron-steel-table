@@ -17,9 +17,9 @@ _GD_CASTER_CACHE = {}
 
 # Ondersteuning voor zowel Qt5 (PySide2) als Qt6 (PySide6, o.a. FreeCAD 1.0+)
 try:
-    from PySide6 import QtWidgets
+    from PySide6 import QtCore, QtWidgets
 except ImportError:
-    from PySide2 import QtWidgets
+    from PySide2 import QtCore, QtWidgets
 
 
 # Standaard Metalon profielen (Breedte, Hoogte, Wanddikte, Buitenradius) in mm
@@ -42,6 +42,17 @@ MONTAGE_OPTIES = [
 SCHROEFDRAAD_OPTIES = ["M8", "M10", "M12"]
 DWARSBALK_RICHTING = ["Parallel_aan_Diepte_Y", "Parallel_aan_Breedte_X"]
 ONDERBLAD_POSITIE = ["Bovenop_Onderframe", "Verzonken_Tussen_Liggers"]
+WEERGAVE_OPTIES = ["Samengevoegd", "Explode"]
+EXPLODE_Z = {
+    "bovenblad": 300.0,
+    "bovenframe": 180.0,
+    "onderframe": -180.0,
+    "onderblad": -60.0,
+    "montage": -300.0,
+}
+EXPLODE_XY = 100.0
+EXPLODE_FRAME_XY = 160.0
+EXPLODE_DWARS_STAP = 120.0
 
 
 def _rond_langs_as(shape, as_naam, radius):
@@ -300,6 +311,35 @@ class VoronTafelParametrisch:
                         "Geschat gewicht van het stalen frame + eindplaatjes (kg)")
         obj.setEditorMode("Geschat_Staalgewicht_kg", 1)
 
+        obj.addProperty("App::PropertyStringList", "Stuklijst", "6_Samenvatting",
+                        "BOM-regels: onderdeel|profiel|aantal|lengte (mm)")
+        obj.setEditorMode("Stuklijst", 1)
+
+        obj.addProperty("App::PropertyEnumeration", "Weergave", "7_Weergave",
+                        "Samengevoegd of exploded weergeven (alleen posities, geen afmetingen)")
+        obj.Weergave = WEERGAVE_OPTIES
+        obj.Weergave = cfg.get("Weergave", "Samengevoegd")
+
+    def onChanged(self, obj, prop):
+        if prop != "Stuklijst" or not App.GuiUp:
+            return
+        document = obj.Document
+        regels = list(obj.Stuklijst)
+        if document is None or document.Name not in App.listDocuments():
+            return
+        QtCore.QTimer.singleShot(0, lambda: _vul_stuklijst_blad(document, regels))
+
+    def onDocumentRestored(self, obj):
+        if not hasattr(obj, "Stuklijst"):
+            obj.addProperty("App::PropertyStringList", "Stuklijst", "6_Samenvatting",
+                            "BOM-regels: onderdeel|profiel|aantal|lengte (mm)")
+            obj.setEditorMode("Stuklijst", 1)
+        if not hasattr(obj, "Weergave"):
+            obj.addProperty("App::PropertyEnumeration", "Weergave", "7_Weergave",
+                            "Samengevoegd of exploded weergeven (alleen posities, geen afmetingen)")
+            obj.Weergave = WEERGAVE_OPTIES
+            obj.Weergave = "Samengevoegd"
+
     def _haal_profiel_rechtop(self, naam):
         """
         Geeft (dikte_horizontaal, hoogte_verticaal, wanddikte, radius) waarbij
@@ -320,6 +360,17 @@ class VoronTafelParametrisch:
         staal_delen = []
         stuklijst = []
 
+        explode = getattr(obj, "Weergave", "Samengevoegd") == "Explode"
+
+        def z_offset(sleutel):
+            return App.Vector(0.0, 0.0, EXPLODE_Z[sleutel] if explode else 0.0)
+
+        def verschuif(shape, offset, dx=0.0, dy=0.0):
+            totaal = App.Vector(offset.x + dx, offset.y + dy, offset.z)
+            if explode and (totaal.x or totaal.y or totaal.z):
+                shape.translate(totaal)
+            return shape
+
         poot_x = [p_b / 2.0, Lx - p_b / 2.0]
         poot_y = [p_h / 2.0, Ly - p_h / 2.0]
 
@@ -328,10 +379,15 @@ class VoronTafelParametrisch:
             for py in poot_y:
                 poot = maak_verticale_poot(p_b, p_h, Hz, p_wand, p_r)
                 poot.translate(App.Vector(px, py, 0.0))
-                staal_delen.append(poot)
+                poot_offset = App.Vector(
+                    -EXPLODE_XY if px < Lx / 2.0 else EXPLODE_XY,
+                    -EXPLODE_XY if py < Ly / 2.0 else EXPLODE_XY,
+                    0.0,
+                )
+                staal_delen.append(verschuif(poot, poot_offset))
         stuklijst.append(("Poot", obj.Profiel_Poten, 4, Hz))
 
-        def bouw_frame_laag(z_hart, naam_laag, aantal_dwars):
+        def bouw_frame_laag(z_hart, naam_laag, aantal_dwars, laag_offset):
             # VOOR- en ACHTERLIGGER (langs X, STRIKT RECHTOP: hoogte_verticaal langs Z)
             x_start_va = p_b
             x_end_va = Lx - p_b
@@ -344,14 +400,14 @@ class VoronTafelParametrisch:
                 l_dikte, l_hoogte, l_wand, l_r
             )
             if ligger_voor:
-                staal_delen.append(ligger_voor)
+                staal_delen.append(verschuif(ligger_voor, laag_offset, dy=-EXPLODE_FRAME_XY))
 
             ligger_achter = maak_ligger_langs_x(
                 x_start_va, x_end_va, y_achter, z_hart,
                 l_dikte, l_hoogte, l_wand, l_r
             )
             if ligger_achter:
-                staal_delen.append(ligger_achter)
+                staal_delen.append(verschuif(ligger_achter, laag_offset, dy=EXPLODE_FRAME_XY))
 
             stuklijst.append((f"{naam_laag} voor + achter (rechtop)", obj.Profiel_Liggers, 2, voor_achter_len))
 
@@ -367,14 +423,14 @@ class VoronTafelParametrisch:
                 l_dikte, l_hoogte, l_wand, l_r
             )
             if ligger_links:
-                staal_delen.append(ligger_links)
+                staal_delen.append(verschuif(ligger_links, laag_offset, dx=-EXPLODE_FRAME_XY))
 
             ligger_rechts = maak_ligger_langs_y(
                 x_rechts, y_start_lr, y_end_lr, z_hart,
                 l_dikte, l_hoogte, l_wand, l_r
             )
             if ligger_rechts:
-                staal_delen.append(ligger_rechts)
+                staal_delen.append(verschuif(ligger_rechts, laag_offset, dx=EXPLODE_FRAME_XY))
 
             stuklijst.append((f"{naam_laag} links + rechts (rechtop)", obj.Profiel_Liggers, 2, links_rechts_len))
 
@@ -392,8 +448,10 @@ class VoronTafelParametrisch:
                             x_d, y_s, y_e, z_hart,
                             d_dikte, d_hoogte, d_wand, d_r
                         )
+                        dwars_dx = (i - (n + 1) / 2.0) * EXPLODE_DWARS_STAP
+                        dwars_dy = 0.0
                         if db:
-                            staal_delen.append(db)
+                            staal_delen.append(verschuif(db, laag_offset, dx=dwars_dx, dy=dwars_dy))
                     stuklijst.append((f"{naam_laag} dwarsbalk Y (rechtop)", obj.Profiel_Dwarsbalken, n, dwars_len))
                 else:
                     x_s = l_dikte
@@ -406,18 +464,20 @@ class VoronTafelParametrisch:
                             x_s, x_e, y_d, z_hart,
                             d_dikte, d_hoogte, d_wand, d_r
                         )
+                        dwars_dx = 0.0
+                        dwars_dy = (i - (n + 1) / 2.0) * EXPLODE_DWARS_STAP
                         if db:
-                            staal_delen.append(db)
+                            staal_delen.append(verschuif(db, laag_offset, dx=dwars_dx, dy=dwars_dy))
                     stuklijst.append((f"{naam_laag} dwarsbalk X (rechtop)", obj.Profiel_Dwarsbalken, n, dwars_len))
 
         # 2. BOVENFRAME (bovenkant ligger gelijk met bovenkant poten = Hz)
         z_hart_boven = Hz - l_hoogte / 2.0
-        bouw_frame_laag(z_hart_boven, "Bovenframe", obj.Aantal_Dwarsbalken_Boven)
+        bouw_frame_laag(z_hart_boven, "Bovenframe", obj.Aantal_Dwarsbalken_Boven, z_offset("bovenframe"))
 
         # 3. ONDERFRAME (onderkant ligger op Hoogte_Onderframe)
         z_onder_ligger = float(obj.Hoogte_Onderframe)
         z_hart_onder = z_onder_ligger + l_hoogte / 2.0
-        bouw_frame_laag(z_hart_onder, "Onderframe", obj.Aantal_Dwarsbalken_Onder)
+        bouw_frame_laag(z_hart_onder, "Onderframe", obj.Aantal_Dwarsbalken_Onder, z_offset("onderframe"))
 
         # 4. EINDPLAATJES + WIELEN / STEUNEN
         plaat_dikte = float(obj.Eindplaat_Dikte) if obj.Eindplaatjes_Aan else 0.0
@@ -430,26 +490,32 @@ class VoronTafelParametrisch:
                 for py in poot_y:
                     ep = maak_eindplaat_met_draadgat(p_b, p_h, plaat_dikte, draad)
                     ep.translate(App.Vector(px, py, -plaat_dikte))
-                    staal_delen.append(ep)
+                    staal_delen.append(verschuif(ep, z_offset("montage")))
             stuklijst.append((f"Eindplaat {int(p_b)}x{int(p_h)}x{int(plaat_dikte)} ({draad})", "Plaatstaal", 4, plaat_dikte))
 
         hardware_delen = []
         z_montage_vlak = -plaat_dikte
         gd_caster = _laad_gd_caster() if montage == "Leveling_Casters_GD" else None
+        gd_hoogte = gd_caster.optimalBoundingBox().ZLength if gd_caster is not None else 0.0
 
         if gd_caster is not None:
             for px in poot_x:
                 for py in poot_y:
                     c = gd_caster.copy()
                     c.translate(App.Vector(px, py, z_montage_vlak))
-                    hardware_delen.append(c)
+                    hardware_delen.append(verschuif(c, z_offset("montage")))
 
         elif montage == "Stelvoeten":
             for px in poot_x:
                 for py in poot_y:
                     sv = maak_stelvoet(hoogte=voet_h, draad_maat=draad)
                     sv.translate(App.Vector(px, py, z_montage_vlak))
-                    hardware_delen.append(sv)
+                    hardware_delen.append(verschuif(sv, z_offset("montage")))
+
+        if gd_caster is not None:
+            stuklijst.append(("GD-40-S leveling caster", "STEP GD-40-S", 4, gd_hoogte))
+        elif montage == "Stelvoeten":
+            stuklijst.append(("Stelvoet", draad, 4, voet_h))
 
         # 5. HOUTEN BOVEN- EN ONDERBLAD
         hout_delen = []
@@ -463,7 +529,7 @@ class VoronTafelParametrisch:
                 boven_dikte,
                 App.Vector(-oversteek, -oversteek, Hz)
             )
-            hout_delen.append(bovenblad)
+            hout_delen.append(verschuif(bovenblad, z_offset("bovenblad")))
 
         onder_dikte = float(obj.Onderblad_Dikte) if obj.Onderblad_Aan else 0.0
         if obj.Onderblad_Aan and onder_dikte > 0:
@@ -476,7 +542,7 @@ class VoronTafelParametrisch:
                         y0 = 0.0 if iy == 0 else Ly - p_h
                         uitsparing = Part.makeBox(p_b, p_h, onder_dikte + 2.0, App.Vector(x0, y0, z_ob - 1.0))
                         plaat_ruw = plaat_ruw.cut(uitsparing)
-                hout_delen.append(plaat_ruw)
+                hout_delen.append(verschuif(plaat_ruw, z_offset("onderblad")))
             else:
                 z_ob = z_onder_ligger + l_hoogte - onder_dikte
                 onderblad = Part.makeBox(
@@ -485,7 +551,7 @@ class VoronTafelParametrisch:
                     onder_dikte,
                     App.Vector(l_dikte, l_dikte, z_ob)
                 )
-                hout_delen.append(onderblad)
+                hout_delen.append(verschuif(onderblad, z_offset("onderblad")))
 
         staal_compound = Part.makeCompound(staal_delen)
         staal_volume_mm3 = sum(s.Volume for s in staal_delen)
@@ -500,13 +566,18 @@ class VoronTafelParametrisch:
         obj.Shape = Part.makeCompound(alle_compounds)
 
         if gd_caster is not None:
-            extra_voet = gd_caster.optimalBoundingBox().ZLength
+            extra_voet = gd_hoogte
         elif montage == "Alleen_Eindplaat_Met_Draad":
             extra_voet = 0.0
         else:
             extra_voet = voet_h
         obj.Totale_Werkhoogte = Hz + plaat_dikte + extra_voet + boven_dikte
         obj.Geschat_Staalgewicht_kg = round(staal_gewicht_kg, 2)
+        if hasattr(obj, "Stuklijst"):
+            obj.Stuklijst = [
+                f"{naam}|{prof}|{aantal}|{lengte:.1f}"
+                for naam, prof, aantal, lengte in stuklijst
+            ]
 
         App.Console.PrintMessage("\n=== STUKLIJST VORON STALEN TAFEL ===\n")
         for onderdeel, prof, aantal, lengte_mm in stuklijst:
@@ -517,10 +588,6 @@ class VoronTafelParametrisch:
             f"Geschat staalgewicht (incl. eindplaatjes): {staal_gewicht_kg:.2f} kg | "
             f"Totale werkhoogte: {float(obj.Totale_Werkhoogte):.1f} mm\n"
         )
-        if gd_caster is not None:
-            App.Console.PrintMessage(
-                f"- 4x GD-40-S leveling caster (STEP, {extra_voet:.0f} mm)\n"
-            )
 
 
 class VoronTafelDialoog(QtWidgets.QDialog):
@@ -582,6 +649,8 @@ class VoronTafelDialoog(QtWidgets.QDialog):
         self.in_onderblad.setValue(18.0)
         self.in_onderblad.setSuffix(" mm (0 = uit)")
 
+        self.chk_explode = QtWidgets.QCheckBox("Exploded view weergeven")
+
         layout.addRow("Breedte X:", self.in_x)
         layout.addRow("Diepte Y:", self.in_y)
         layout.addRow("Hoogte Z (staal):", self.in_z)
@@ -593,6 +662,7 @@ class VoronTafelDialoog(QtWidgets.QDialog):
         layout.addRow("Centraal schroefdraad:", self.cb_draad)
         layout.addRow("Houten bovenblad dikte:", self.in_bovenblad)
         layout.addRow("Houten onderblad dikte:", self.in_onderblad)
+        layout.addRow("Weergave:", self.chk_explode)
 
         knoppen = QtWidgets.QDialogButtonBox(
             QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel
@@ -617,7 +687,29 @@ class VoronTafelDialoog(QtWidgets.QDialog):
             "Bovenblad_Dikte": max(1.0, self.in_bovenblad.value()),
             "Onderblad_Aan": self.in_onderblad.value() > 0,
             "Onderblad_Dikte": max(1.0, self.in_onderblad.value()),
+            "Weergave": "Explode" if self.chk_explode.isChecked() else "Samengevoegd",
         }
+
+
+def _vul_stuklijst_blad(doc, regels):
+    blad = doc.getObject("Stuklijst")
+    if blad is None or blad.TypeId != "Spreadsheet::Sheet":
+        blad = doc.addObject("Spreadsheet::Sheet", "Stuklijst")
+    blad.Label = "Stuklijst Voron Tafel"
+    blad.clearAll()
+    for kolom, tekst in zip("ABCD", ("Onderdeel", "Profiel / materiaal", "Aantal", "Lengte (mm)")):
+        blad.set(f"{kolom}1", tekst)
+    for rij, regel in enumerate(regels, start=2):
+        onderdeel, prof, aantal, lengte = str(regel).split("|")
+        blad.set(f"A{rij}", onderdeel)
+        blad.set(f"B{rij}", prof)
+        blad.set(f"C{rij}", aantal)
+        blad.set(f"D{rij}", lengte)
+    try:
+        blad.setStyle("A1:D1", "bold", "add")
+    except Exception:
+        pass
+    return blad
 
 
 def run_macro():
@@ -638,6 +730,7 @@ def run_macro():
         tafel_obj.ViewObject.Proxy = 0
 
     doc.recompute()
+    _vul_stuklijst_blad(doc, tafel_obj.Stuklijst)
     if App.GuiUp:
         Gui.SendMsgToActiveView("ViewFit")
 
