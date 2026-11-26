@@ -6,6 +6,7 @@ Parametrische Voron 2.4 Stalen Tafel Generator voor FreeCAD
 - Volledig parametrisch via het FreeCAD Properties-paneel (Data tab)
 """
 
+import math
 import os
 
 import FreeCAD as App
@@ -40,6 +41,11 @@ MONTAGE_OPTIES = [
 ]
 
 SCHROEFDRAAD_OPTIES = ["M8", "M10", "M12"]
+MOER_MATEN = {
+    "M8": (13.0, 6.5, 6.8),
+    "M10": (17.0, 8.0, 8.5),
+    "M12": (19.0, 10.0, 10.2),
+}
 DWARSBALK_RICHTING = ["Parallel_aan_Diepte_Y", "Parallel_aan_Breedte_X"]
 ONDERBLAD_POSITIE = ["Bovenop_Onderframe", "Verzonken_Tussen_Liggers"]
 WEERGAVE_OPTIES = ["Samengevoegd", "Explode"]
@@ -48,11 +54,17 @@ EXPLODE_Z = {
     "bovenframe": 180.0,
     "onderframe": -180.0,
     "onderblad": -60.0,
-    "montage": -300.0,
+    "eindplaat": -260.0,
+    "montage": -420.0,
 }
 EXPLODE_XY = 100.0
 EXPLODE_FRAME_XY = 160.0
 EXPLODE_DWARS_STAP = 120.0
+MATERIAAL_WEERGAVE = {
+    "staal": ((0.62, 0.66, 0.70, 1.0), (0.35, 0.37, 0.40, 1.0), 65.0),
+    "hardware": ((0.20, 0.22, 0.25, 1.0), (0.16, 0.17, 0.18, 1.0), 35.0),
+    "hout": ((0.62, 0.42, 0.24, 1.0), (0.10, 0.08, 0.06, 1.0), 8.0),
+}
 
 
 def _rond_langs_as(shape, as_naam, radius):
@@ -177,6 +189,55 @@ def maak_eindplaat_met_draadgat(breedte, diepte, dikte, draad_maat):
         App.Vector(0, 0, -1.0), App.Vector(0, 0, 1)
     )
     return plaat.cut(gat)
+
+
+def maak_gelaste_moer(draad_maat):
+    """ISO 4032 zeskantmoer, op de eindplaat gelast, met kerngat voor de bout."""
+    sleutel, hoogte, kern = MOER_MATEN.get(draad_maat, MOER_MATEN["M12"])
+    straal = sleutel / math.sqrt(3.0)
+    punten = []
+    for i in range(6):
+        hoek = math.radians(30.0 + 60.0 * i)
+        punten.append(App.Vector(straal * math.cos(hoek), straal * math.sin(hoek), 0.0))
+    punten.append(punten[0])
+    prisma = Part.Face(Part.makePolygon(punten)).extrude(App.Vector(0.0, 0.0, hoogte))
+    gat = Part.makeCylinder(
+        kern / 2.0, hoogte + 2.0,
+        App.Vector(0.0, 0.0, -1.0), App.Vector(0.0, 0.0, 1.0)
+    )
+    return prisma.cut(gat)
+
+
+def _stel_materiaal_weergave(obj, aantallen):
+    if not App.GuiUp or obj.ViewObject is None:
+        return
+    view = obj.ViewObject
+    materialen = []
+    kleuren = []
+    for sleutel, aantal in aantallen:
+        diffuus, speculair, glans = MATERIAAL_WEERGAVE[sleutel]
+        for i in range(aantal):
+            kleur = diffuus
+            if sleutel == "hout" and i % 2:
+                kleur = tuple(min(1.0, c + 0.04) for c in diffuus[:3]) + (1.0,)
+            kleuren.append(kleur)
+            if hasattr(App, "Material"):
+                materiaal = App.Material()
+                materiaal.DiffuseColor = kleur
+                materiaal.SpecularColor = speculair
+                materiaal.Shininess = glans
+                materiaal.Transparency = 0.0
+                materialen.append(materiaal)
+    try:
+        if hasattr(view, "ShapeAppearance") and len(materialen) == len(kleuren):
+            view.ShapeAppearance = materialen
+        elif hasattr(view, "DiffuseColor"):
+            view.DiffuseColor = kleuren
+        view.ShapeColor = MATERIAAL_WEERGAVE["staal"][0][:3]
+        view.LineColor = (0.15, 0.16, 0.18)
+        view.DisplayMode = "Flat Lines"
+    except Exception:
+        pass
 
 
 def _macro_map():
@@ -486,12 +547,17 @@ class VoronTafelParametrisch:
         montage = str(obj.Montage_Type)
 
         if obj.Eindplaatjes_Aan and plaat_dikte > 0:
+            moer_basis = maak_gelaste_moer(draad)
             for px in poot_x:
                 for py in poot_y:
                     ep = maak_eindplaat_met_draadgat(p_b, p_h, plaat_dikte, draad)
                     ep.translate(App.Vector(px, py, -plaat_dikte))
-                    staal_delen.append(verschuif(ep, z_offset("montage")))
+                    staal_delen.append(verschuif(ep, z_offset("eindplaat")))
+                    moer = moer_basis.copy()
+                    moer.translate(App.Vector(px, py, 0.0))
+                    staal_delen.append(verschuif(moer, z_offset("eindplaat")))
             stuklijst.append((f"Eindplaat {int(p_b)}x{int(p_h)}x{int(plaat_dikte)} ({draad})", "Plaatstaal", 4, plaat_dikte))
+            stuklijst.append((f"Zeskantmoer {draad} (gelast op eindplaat)", "Staal", 4, MOER_MATEN[draad][1]))
 
         hardware_delen = []
         z_montage_vlak = -plaat_dikte
@@ -564,6 +630,12 @@ class VoronTafelParametrisch:
             alle_compounds.append(Part.makeCompound(hout_delen))
 
         obj.Shape = Part.makeCompound(alle_compounds)
+        if App.GuiUp:
+            _stel_materiaal_weergave(obj, [
+                ("staal", sum(len(s.Faces) for s in staal_delen)),
+                ("hardware", sum(len(s.Faces) for s in hardware_delen)),
+                ("hout", sum(len(s.Faces) for s in hout_delen)),
+            ])
 
         if gd_caster is not None:
             extra_voet = gd_hoogte
