@@ -882,15 +882,15 @@ def _maak_parameters(doc, container, cfg):
     enum("Richting_Dwarsbalken", "3_Dwarsbalken", DWARSBALK_RICHTING, cfg.get("Richting_Dwarsbalken", "Parallel_aan_Diepte_Y"), "Richting waarin de dwarsbalken overspannen (bij genereren vastgelegd)")
 
     enum("Montage_Type", "4_Wielen_En_Steunen", MONTAGE_OPTIES, cfg.get("Montage_Type", "Leveling_Casters_GD"), "Montagewijze onder de poten (bij genereren vastgelegd)")
-    boolean("Eindplaatjes_Aan", "4_Wielen_En_Steunen", cfg.get("Eindplaatjes_Aan", True), "Vlakke stalen eindplaatjes onder de poten lassen (flush)")
+    boolean("Eindplaatjes_Aan", "4_Wielen_En_Steunen", cfg.get("Eindplaatjes_Aan", True), "Vlakke stalen eindplaatjes onder de poten lassen (flush); alleen bij genereren vastgelegd")
     lengte("Eindplaat_Dikte", "4_Wielen_En_Steunen", cfg.get("Eindplaat_Dikte", 6.0), "Dikte van de gelaste eindplaatjes (mm)")
     enum("Schroefdraad_Maat", "4_Wielen_En_Steunen", SCHROEFDRAAD_OPTIES, cfg.get("Schroefdraad_Maat", "M12"), "Centraal schroefdraad in de eindplaatjes / montageplaten")
     lengte("Hoogte_Caster_Of_Voet", "4_Wielen_En_Steunen", cfg.get("Hoogte_Caster_Of_Voet", 82.0), "Inbouwhoogte van stelvoet onder het frame (mm); GD-40-S gebruikt de STEP")
 
-    boolean("Bovenblad_Aan", "5_Houten_Bladen", cfg.get("Bovenblad_Aan", True), "Houten bovenblad toevoegen")
+    boolean("Bovenblad_Aan", "5_Houten_Bladen", cfg.get("Bovenblad_Aan", True), "Houten bovenblad toevoegen; alleen bij genereren vastgelegd")
     lengte("Bovenblad_Dikte", "5_Houten_Bladen", cfg.get("Bovenblad_Dikte", 25.0), "Dikte van het bovenblad (mm)")
     lengte("Bovenblad_Oversteek", "5_Houten_Bladen", cfg.get("Bovenblad_Oversteek", 0.0), "Oversteek rondom buiten het stalen frame (mm)")
-    boolean("Onderblad_Aan", "5_Houten_Bladen", cfg.get("Onderblad_Aan", True), "Houten onderblad / legplank toevoegen")
+    boolean("Onderblad_Aan", "5_Houten_Bladen", cfg.get("Onderblad_Aan", True), "Houten onderblad / legplank toevoegen; alleen bij genereren vastgelegd")
     lengte("Onderblad_Dikte", "5_Houten_Bladen", cfg.get("Onderblad_Dikte", 18.0), "Dikte van het onderblad (mm)")
     enum("Onderblad_Plaatsing", "5_Houten_Bladen", ONDERBLAD_POSITIE, cfg.get("Onderblad_Plaatsing", "Bovenop_Onderframe"), "Bovenop onderframe of verzonken tussen de liggers (bij genereren vastgelegd)")
 
@@ -924,6 +924,15 @@ def _maak_parameters(doc, container, cfg):
 
     p.addProperty("App::PropertyFloat", "Explode", "7_Weergave", "0 = samengevoegd, 1 = volledig exploded")
     p.Explode = 1.0 if cfg.get("Weergave", "Samengevoegd") == "Explode" else 0.0
+
+    # Structurele keuzes worden alleen bij genereren toegepast (de macro bouwt
+    # dan wel/geen bodies en kiest sketchvlakken). Ze blijven zichtbaar als
+    # documentatie van die generatie, maar staan greyed-out in de editor zodat
+    # ze niet als live-parameter overkomen. Wijzigen = opnieuw genereren.
+    for naam in ("Aantal_Dwarsbalken_Boven", "Aantal_Dwarsbalken_Onder", "Richting_Dwarsbalken",
+                 "Montage_Type", "Eindplaatjes_Aan", "Bovenblad_Aan", "Onderblad_Aan",
+                 "Onderblad_Plaatsing"):
+        p.setEditorMode(naam, 1)
     return p
 
 
@@ -1148,38 +1157,64 @@ class VoronTafelSamenvatting:
         pb, ph, _, _ = _rechtop(str(p.Profiel_Poten))
         ld, lh, _, _ = _rechtop(str(p.Profiel_Liggers))
         dd, dh, _, _ = _rechtop(str(p.Profiel_Dwarsbalken))
-        plaat_dikte = float(p.Eindplaat_Dikte) if p.Eindplaatjes_Aan else 0.0
+        # Structurele keuzes (aantallen, richting, montage, aan/uit) zijn
+        # greyed-out in de VarSet en worden alleen bij genereren toegepast.
+        # Leid ze daarom af van de werkelijk aanwezige objecten, zodat de
+        # stuklijst altijd met de geometrie overeenkomt.
+        try:
+            ouder = obj.getParent()
+        except Exception:
+            ouder = None
+
+        def _in_container(o):
+            if ouder is None:
+                return True
+            try:
+                return o.getParent() == ouder
+            except Exception:
+                return True
+
+        def _aanwezig(prefix):
+            return any(o.Name.startswith(prefix) for o in doc.Objects if _in_container(o))
+
+        def _eerste(prefix):
+            for o in doc.Objects:
+                if o.Name.startswith(prefix) and _in_container(o):
+                    return o
+            return None
+
+        plaat_aanwezig = _aanwezig("Eindplaat_")
+        plaat_dikte = float(p.Eindplaat_Dikte) if plaat_aanwezig else 0.0
         draad = str(p.Schroefdraad_Maat)
         voet_h = float(p.Hoogte_Caster_Of_Voet)
-        montage = str(p.Montage_Type)
-        boven_dikte = float(p.Bovenblad_Dikte) if p.Bovenblad_Aan else 0.0
+        boven_dikte = float(p.Bovenblad_Dikte) if _aanwezig("Bovenblad") else 0.0
 
         stuklijst = [("Poot", str(p.Profiel_Poten), 4, Hz)]
-        for laag_naam, n_dwars in (("Bovenframe", int(p.Aantal_Dwarsbalken_Boven)), ("Onderframe", int(p.Aantal_Dwarsbalken_Onder))):
+        for laag_naam, prefix in (("Bovenframe", "Dwarsbalk_Boven_"), ("Onderframe", "Dwarsbalk_Onder_")):
             stuklijst.append(("{} voor + achter (rechtop)".format(laag_naam), str(p.Profiel_Liggers), 2, Lx - 2 * pb))
             stuklijst.append(("{} links + rechts (rechtop)".format(laag_naam), str(p.Profiel_Liggers), 2, Ly - 2 * ph))
-            if n_dwars > 0:
-                if str(p.Richting_Dwarsbalken) == "Parallel_aan_Diepte_Y":
-                    stuklijst.append(("{} dwarsbalk Y (rechtop)".format(laag_naam), str(p.Profiel_Dwarsbalken), n_dwars, Ly - 2 * ld))
+            dwars = [o for o in doc.Objects if o.Name.startswith(prefix) and o.TypeId == "PartDesign::Body" and _in_container(o)]
+            if dwars:
+                bb = dwars[0].Shape.BoundBox
+                if bb.YLength > bb.XLength:
+                    stuklijst.append(("{} dwarsbalk Y (rechtop)".format(laag_naam), str(p.Profiel_Dwarsbalken), len(dwars), Ly - 2 * ld))
                 else:
-                    stuklijst.append(("{} dwarsbalk X (rechtop)".format(laag_naam), str(p.Profiel_Dwarsbalken), n_dwars, Lx - 2 * ld))
-        if p.Eindplaatjes_Aan and plaat_dikte > 0:
+                    stuklijst.append(("{} dwarsbalk X (rechtop)".format(laag_naam), str(p.Profiel_Dwarsbalken), len(dwars), Lx - 2 * ld))
+        if plaat_aanwezig and plaat_dikte > 0:
             stuklijst.append(("Eindplaat {}x{}x{} ({})".format(int(pb), int(ph), int(plaat_dikte), draad), "Plaatstaal", 4, plaat_dikte))
             stuklijst.append(("Zeskantmoer {} (gelast op eindplaat)".format(draad), "Staal", 4, MOER_MATEN[draad][1]))
 
         gd_hoogte = 0.0
-        if montage == "Leveling_Casters_GD":
-            for o in doc.Objects:
-                if o.Name.startswith("Caster_") and getattr(o, "Shape", None) is not None and not o.Shape.isNull():
-                    gd_hoogte = o.Shape.optimalBoundingBox().ZLength
-                    break
+        caster_obj = _eerste("Caster_")
+        if caster_obj is not None and getattr(caster_obj, "Shape", None) is not None and not caster_obj.Shape.isNull():
+            gd_hoogte = caster_obj.Shape.optimalBoundingBox().ZLength
             stuklijst.append(("GD-40-S leveling caster", "STEP GD-40-S", 4, gd_hoogte))
             extra_voet = gd_hoogte
-        elif montage == "Alleen_Eindplaat_Met_Draad":
-            extra_voet = 0.0
-        else:
+        elif _aanwezig("Stelvoet_"):
             stuklijst.append(("Stelvoet", draad, 4, voet_h))
             extra_voet = voet_h
+        else:
+            extra_voet = 0.0
 
         staal_volume = 0.0
         for o in getattr(obj, "Staallijst", []):
