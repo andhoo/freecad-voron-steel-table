@@ -208,36 +208,65 @@ def maak_gelaste_moer(draad_maat):
     return prisma.cut(gat)
 
 
-def _stel_materiaal_weergave(obj, aantallen):
+def _pas_weergave_toe(obj):
     if not App.GuiUp or obj.ViewObject is None:
         return
     view = obj.ViewObject
-    materialen = []
+    aantallen = getattr(obj, "Materiaal_Faces", None)
+    if not aantallen or len(aantallen) != 3:
+        return
+    n_staal, n_hardware, n_hout = (int(n) for n in aantallen)
     kleuren = []
-    for sleutel, aantal in aantallen:
-        diffuus, speculair, glans = MATERIAAL_WEERGAVE[sleutel]
-        for i in range(aantal):
-            kleur = diffuus
-            if sleutel == "hout" and i % 2:
-                kleur = tuple(min(1.0, c + 0.04) for c in diffuus[:3]) + (1.0,)
-            kleuren.append(kleur)
-            if hasattr(App, "Material"):
-                materiaal = App.Material()
-                materiaal.DiffuseColor = kleur
-                materiaal.SpecularColor = speculair
-                materiaal.Shininess = glans
-                materiaal.Transparency = 0.0
-                materialen.append(materiaal)
+    materialen = []
+    if hasattr(App, "Material"):
+        def _materiaal(diffuus, speculair, glans):
+            materiaal = App.Material()
+            for naam, waarde in (
+                ("DiffuseColor", diffuus),
+                ("SpecularColor", speculair),
+                ("Shininess", glans),
+                ("Transparency", 0.0),
+            ):
+                if hasattr(materiaal, naam):
+                    setattr(materiaal, naam, waarde)
+            return materiaal
+
+        staal = _materiaal(*MATERIAAL_WEERGAVE["staal"])
+        hardware = _materiaal(*MATERIAAL_WEERGAVE["hardware"])
+        hout_diffuus, hout_speculair, hout_glans = MATERIAAL_WEERGAVE["hout"]
+        hout_licht = tuple(min(1.0, c + 0.04) for c in hout_diffuus[:3]) + (1.0,)
+        hout_donker_mat = _materiaal(hout_diffuus, hout_speculair, hout_glans)
+        hout_licht_mat = _materiaal(hout_licht, hout_speculair, hout_glans)
+        materialen = (
+            [staal] * n_staal
+            + [hardware] * n_hardware
+            + [hout_donker_mat if i % 2 == 0 else hout_licht_mat for i in range(n_hout)]
+        )
+    else:
+        staal_diffuus = MATERIAAL_WEERGAVE["staal"][0]
+        hardware_diffuus = MATERIAAL_WEERGAVE["hardware"][0]
+        hout_diffuus = MATERIAAL_WEERGAVE["hout"][0]
+        hout_licht = tuple(min(1.0, c + 0.04) for c in hout_diffuus[:3]) + (1.0,)
+        kleuren = (
+            [staal_diffuus] * n_staal
+            + [hardware_diffuus] * n_hardware
+            + [hout_diffuus if i % 2 == 0 else hout_licht for i in range(n_hout)]
+        )
     try:
-        if hasattr(view, "ShapeAppearance") and len(materialen) == len(kleuren):
-            view.ShapeAppearance = materialen
-        elif hasattr(view, "DiffuseColor"):
-            view.DiffuseColor = kleuren
         view.ShapeColor = MATERIAAL_WEERGAVE["staal"][0][:3]
         view.LineColor = (0.15, 0.16, 0.18)
         view.DisplayMode = "Flat Lines"
-    except Exception:
-        pass
+    except Exception as exc:
+        App.Console.PrintError("VoronTafel weergave: {}\n".format(exc))
+    try:
+        if hasattr(view, "ShapeAppearance") and materialen:
+            view.ShapeAppearance = materialen
+            view.ShapeAppearance = list(view.ShapeAppearance)
+        elif hasattr(view, "DiffuseColor") and kleuren:
+            view.DiffuseColor = kleuren
+        Gui.updateGui()
+    except Exception as exc:
+        App.Console.PrintError("VoronTafel weergave: {}\n".format(exc))
 
 
 def _macro_map():
@@ -381,14 +410,22 @@ class VoronTafelParametrisch:
         obj.Weergave = WEERGAVE_OPTIES
         obj.Weergave = cfg.get("Weergave", "Samengevoegd")
 
+        obj.addProperty("App::PropertyIntegerList", "Materiaal_Faces", "7_Weergave",
+                        "Aantal vlakken per materiaal: staal, hardware, hout")
+        obj.Materiaal_Faces = [0, 0, 0]
+        obj.setEditorMode("Materiaal_Faces", 1)
+
     def onChanged(self, obj, prop):
-        if prop != "Stuklijst" or not App.GuiUp:
+        if not App.GuiUp:
             return
         document = obj.Document
-        regels = list(obj.Stuklijst)
         if document is None or document.Name not in App.listDocuments():
             return
-        QtCore.QTimer.singleShot(0, lambda: _vul_stuklijst_blad(document, regels))
+        if prop == "Stuklijst":
+            regels = list(obj.Stuklijst)
+            QtCore.QTimer.singleShot(0, lambda d=document, r=regels: _vul_stuklijst_blad(d, r))
+        elif prop in ("Shape", "Materiaal_Faces"):
+            QtCore.QTimer.singleShot(0, lambda o=obj: _pas_weergave_toe(o))
 
     def onDocumentRestored(self, obj):
         if not hasattr(obj, "Stuklijst"):
@@ -400,6 +437,11 @@ class VoronTafelParametrisch:
                             "Samengevoegd of exploded weergeven (alleen posities, geen afmetingen)")
             obj.Weergave = WEERGAVE_OPTIES
             obj.Weergave = "Samengevoegd"
+        if not hasattr(obj, "Materiaal_Faces"):
+            obj.addProperty("App::PropertyIntegerList", "Materiaal_Faces", "7_Weergave",
+                            "Aantal vlakken per materiaal: staal, hardware, hout")
+            obj.Materiaal_Faces = [0, 0, 0]
+            obj.setEditorMode("Materiaal_Faces", 1)
 
     def _haal_profiel_rechtop(self, naam):
         """
@@ -630,12 +672,11 @@ class VoronTafelParametrisch:
             alle_compounds.append(Part.makeCompound(hout_delen))
 
         obj.Shape = Part.makeCompound(alle_compounds)
-        if App.GuiUp:
-            _stel_materiaal_weergave(obj, [
-                ("staal", sum(len(s.Faces) for s in staal_delen)),
-                ("hardware", sum(len(s.Faces) for s in hardware_delen)),
-                ("hout", sum(len(s.Faces) for s in hout_delen)),
-            ])
+        obj.Materiaal_Faces = [
+            sum(len(s.Faces) for s in staal_delen),
+            sum(len(s.Faces) for s in hardware_delen),
+            sum(len(s.Faces) for s in hout_delen),
+        ]
 
         if gd_caster is not None:
             extra_voet = gd_hoogte
@@ -804,6 +845,7 @@ def run_macro():
     doc.recompute()
     _vul_stuklijst_blad(doc, tafel_obj.Stuklijst)
     if App.GuiUp:
+        _pas_weergave_toe(tafel_obj)
         Gui.SendMsgToActiveView("ViewFit")
 
 
