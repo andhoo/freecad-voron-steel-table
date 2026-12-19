@@ -7,6 +7,11 @@ table frame for a Voron 3D printer: legs, upper/lower frames, crossbeams,
 end plates with welded hex nuts, mounting (STEP caster or levelling feet),
 and wooden top/lower boards — as an editable, sketch-based part tree.
 
+<p align="center">
+  <img src="images/assembled.png" alt="Assembled Voron steel table in FreeCAD, showing the part tree" width="100%">
+  <br><em>Assembled steel table with wooden boards and GD levelling casters</em>
+</p>
+
 ## Requirements
 
 - FreeCAD 1.1.x (developed and verified on 1.1.1; FreeCAD 26.3 is expected
@@ -21,6 +26,11 @@ and wooden top/lower boards — as an editable, sketch-based part tree.
    - `Footmaster_Leveling casters_GD-40-S.stp`
 2. In FreeCAD, open **Macro → Macros…**, select the macro and run it.
 3. Set the main dimensions and options in the start dialog and confirm.
+
+<p align="center">
+  <img src="images/start-dialog.png" alt="Macro start dialog with dimensions, profiles and mounting options" width="340">
+  <br><em>Start dialog: main dimensions, profiles, mounting and board thicknesses</em>
+</p>
 
 The STEP caster is loaded from the folder next to the macro file, so keep
 both files together after copying.
@@ -48,6 +58,11 @@ Set **`Parameters.Explode`** between 0 (assembled) and 1 (fully exploded).
 Every part's placement is expression-driven, so scrubbing this one value
 spreads the boards, frames, end plates and casters apart — no need to
 re-run the macro.
+
+<p align="center">
+  <img src="images/exploded-view.png" alt="Exploded view of the table in FreeCAD with the part tree and Parameters panel visible" width="100%">
+  <br><em>Exploded view at Explode = 0.30 — every part is a separate body in the tree</em>
+</p>
 
 ## Notes
 
