@@ -1,0 +1,59 @@
+# freecad-voron-steel-table
+
+A parametric [FreeCAD](https://www.freecad.org) macro that generates a steel
+table frame for a Voron 3D printer: legs, upper/lower frames, crossbeams,
+end plates with welded hex nuts, mounting (STEP caster or levelling feet),
+and wooden top/lower boards — as an editable, sketch-based part tree.
+
+## Requirements
+
+- FreeCAD 1.1.x (developed and verified on 1.1.1; FreeCAD 26.3 is expected
+  to work but is not yet tested). The macro runs in the FreeCAD GUI
+  (Macro → run); plain Python cannot load it.
+
+## Installation
+
+1. Copy these two files together into your FreeCAD Macro folder
+   (on Windows with FreeCAD 1.1: `%APPDATA%\FreeCAD\v1-1\Macro\`):
+   - `3d printer tafel.FCMacro`
+   - `Footmaster_Leveling casters_GD-40-S.stp`
+2. In FreeCAD, open **Macro → Macros…**, select the macro and run it.
+3. Set the main dimensions and options in the start dialog and confirm.
+
+The STEP caster is loaded from the folder next to the macro file, so keep
+both files together after copying.
+
+## What you get
+
+- A `Voron_Stalen_Tafel` part container with one PartDesign body per physical
+  part (legs, beams, crossbeams, end plates, hex nuts, feet/casters, boards),
+  each built from a fully constrained sketch.
+- A **`Parameters` VarSet**: edit dimensions (`Length_X`, `Depth_Y`,
+  `Height_Z`, …), tube profiles, thread size and board thicknesses there —
+  or open a sketch and edit its named constraints. Everything updates on
+  recompute.
+- Dimensions in millimetres; steel weight is estimated from the steel volume
+  (× 7.85 kg).
+- Mounting options under the legs: real Footmaster GD-40-S levelling caster
+  (STEP), parametric levelling feet, or end plate only.
+- A **`Stuklijst` spreadsheet** (parts list) with quantities and lengths,
+  kept in sync with the geometry, plus total working height and estimated
+  steel weight on the `Samenvatting` object.
+
+## Exploded view
+
+Set **`Parameters.Explode`** between 0 (assembled) and 1 (fully exploded).
+Every part's placement is expression-driven, so scrubbing this one value
+spreads the boards, frames, end plates and casters apart — no need to
+re-run the macro.
+
+## Notes
+
+- The greyed-out parameters in the VarSet (`Num_Crossbeams_Upper/Lower`,
+  `Crossbeam_Direction`, `Mounting_Type`, `LowerBoard_Placement` and the
+  board/end-plate on/off switches) are fixed at generation time: they
+  decide which bodies are created. Change them by re-running the macro.
+- Tube profiles always stand upright: the largest profile dimension is
+  vertical.
+- `AGENTS.md` contains implementation notes for developers/agents working
+  on this code.
