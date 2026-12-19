@@ -57,3 +57,14 @@ re-run the macro.
   vertical.
 - `AGENTS.md` contains implementation notes for developers/agents working
   on this code.
+
+## License
+
+Copyright (c) 2026 Andre Hoogendoorn. Licensed under the
+[Creative Commons Attribution-NonCommercial 4.0 International](https://creativecommons.org/licenses/by-nc/4.0/)
+(CC BY-NC 4.0) — see [LICENSE](LICENSE). You may use, modify and share
+this macro for noncommercial purposes, with attribution. Commercial use
+requires separate permission from the author.
+
+Voluntary donations are welcome, but are never required for use and grant
+no additional rights.
