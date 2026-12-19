@@ -1,5 +1,7 @@
 # freecad-voron-steel-table
 
+> **Note:** Work in progress / not yet physically built.
+
 A parametric [FreeCAD](https://www.freecad.org) macro that generates a steel
 table frame for a Voron 3D printer: legs, upper/lower frames, crossbeams,
 end plates with welded hex nuts, mounting (STEP caster or levelling feet),
