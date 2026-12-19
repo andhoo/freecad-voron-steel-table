@@ -37,4 +37,5 @@
 
 ## Dialog / compatibility
 - `VoronTafelDialoog` tries PySide6, falls back to PySide2, and uses `exec_()`; keep both bindings working. It only supplies initial VarSet values via `get_config()` (`Weergave` → initial `Explode`); `Profiel_Dwarsbalken` silently mirrors `Profiel_Liggers` from the dialog.
+- Visible texts (dialog, descriptions, BOM rows, console, tree labels, sheet headers) are English; internal identifiers and persisted enum values intentionally keep their Dutch names (e.g. `Lengte_X`, `Parallel_aan_Diepte_Y`, `Samenvatting`) for document compatibility. Tree Labels are English via `_label_en()` while Names stay unchanged.
 - Afterwards everything is edited in the tree (VarSet/sketches/Placements). The dialog-lacking legacy properties are now VarSet properties, but the generation-time ones listed above need a rerun to take effect structurally.

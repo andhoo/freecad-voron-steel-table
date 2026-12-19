@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 """
-Parametrische Voron 2.4 Stalen Tafel Generator voor FreeCAD
-- Alle liggers (voor, achter, links, rechts - boven & onder) en dwarsbalken staan altijd rechtop
-- Direct opgebouwd langs wereld-X en wereld-Y zodat kanteling bij rotatie uitgesloten is
-- Volledig parametrisch via het FreeCAD Properties-paneel (Data tab)
+Parametric Voron 2.4 steel table generator for FreeCAD
+- All beams (front, back, left, right - upper & lower) and crossbeams are always upright
+- Built directly along world X and world Y so tilting by rotation is excluded
+- Fully parametric via the FreeCAD Properties panel (Data tab)
 """
 
 import math
@@ -17,14 +17,14 @@ import Sketcher
 GD_CASTER_STEP = "Footmaster_Leveling casters_GD-40-S.stp"
 _GD_CASTER_CACHE = {}
 
-# Ondersteuning voor zowel Qt5 (PySide2) als Qt6 (PySide6, o.a. FreeCAD 1.0+)
+# Support for both Qt5 (PySide2) and Qt6 (PySide6, e.g. FreeCAD 1.0+)
 try:
     from PySide6 import QtCore, QtWidgets
 except ImportError:
     from PySide2 import QtCore, QtWidgets
 
 
-# Standaard Metalon profielen (Breedte, Hoogte, Wanddikte, Buitenradius) in mm
+# Standard steel tube profiles (Width, Height, Wall thickness, Outer radius) in mm
 PROFIEL_BIBLIOTHEEK = {
     "40x40x1.5 (Chapa 16)": (40.0, 40.0, 1.5, 2.5),
     "40x40x2.0 (Chapa 14)": (40.0, 40.0, 2.0, 3.0),
@@ -69,7 +69,7 @@ MATERIAAL_WEERGAVE = {
 
 
 def _rond_langs_as(shape, as_naam, radius):
-    """Rondt de 4 lange randen af die evenwijdig lopen aan 'X', 'Y' of 'Z'."""
+    """Rounds the 4 long edges parallel to 'X', 'Y' of 'Z'."""
     if radius <= 0:
         return shape
     randen = []
@@ -91,7 +91,7 @@ def _rond_langs_as(shape, as_naam, radius):
 
 
 def maak_verticale_poot(breedte_x, diepte_y, hoogte_z, wand, radius=2.5):
-    """Maakt een verticale koker van Z=0 tot Z=hoogte_z, gecentreerd op X=0, Y=0."""
+    """Creates a vertical tube from Z=0 to Z=hoogte_z, centred at X=0, Y=0."""
     r_buit = min(radius, wand * 1.4, breedte_x * 0.2, diepte_y * 0.2)
     buiten = Part.makeBox(
         breedte_x, diepte_y, hoogte_z,
@@ -114,11 +114,11 @@ def maak_verticale_poot(breedte_x, diepte_y, hoogte_z, wand, radius=2.5):
 
 def maak_ligger_langs_x(x_start, x_end, y_hart, z_hart, dikte_horizontaal, hoogte_verticaal, wand, radius=2.5):
     """
-    Maakt een liggende koker langs de wereld-X-as (voor- of achterligger),
-    STRIKT RECHTOP:
-    - Lengte langs X: x_end - x_start
-    - Dikte langs Y: dikte_horizontaal
-    - Hoogte langs Z: hoogte_verticaal (gecentreerd rond z_hart)
+    Creates a horizontal tube along the world X axis (front or back beam),
+    STRICTLY UPRIGHT:
+    - Length along X: x_end - x_start
+    - Thickness along Y: dikte_horizontaal
+    - Height along Z: hoogte_verticaal (centred on z_hart)
     """
     lengte_x = x_end - x_start
     if lengte_x <= 0.1:
@@ -145,11 +145,11 @@ def maak_ligger_langs_x(x_start, x_end, y_hart, z_hart, dikte_horizontaal, hoogt
 
 def maak_ligger_langs_y(x_hart, y_start, y_end, z_hart, dikte_horizontaal, hoogte_verticaal, wand, radius=2.5):
     """
-    Maakt een liggende koker langs de wereld-Y-as (linker- of rechterligger),
-    STRIKT RECHTOP:
-    - Dikte langs X: dikte_horizontaal
-    - Lengte langs Y: y_end - y_start
-    - Hoogte langs Z: hoogte_verticaal (gecentreerd rond z_hart)
+    Creates a horizontal tube along the world Y axis (left or right beam),
+    STRICTLY UPRIGHT:
+    - Thickness along X: dikte_horizontaal
+    - Length along Y: y_end - y_start
+    - Height along Z: hoogte_verticaal (centred on z_hart)
     """
     lengte_y = y_end - y_start
     if lengte_y <= 0.1:
@@ -176,8 +176,8 @@ def maak_ligger_langs_y(x_hart, y_start, y_end, z_hart, dikte_horizontaal, hoogt
 
 def maak_eindplaat_met_draadgat(breedte, diepte, dikte, draad_maat):
     """
-    Maakt een vlakke stalen eindplaat (gecentreerd op X=0, Y=0, van Z=0 tot Z=dikte)
-    met een centraal kerngat voor M8/M10/M12 schroefdraad.
+    Creates a flat steel end plate (centred at X=0, Y=0, from Z=0 to Z=dikte)
+    with a central tap-drill hole for M8/M10/M12 thread.
     """
     kerngat_map = {"M8": 6.8, "M10": 8.5, "M12": 10.2}
     dia = kerngat_map.get(draad_maat, 6.8)
@@ -193,7 +193,7 @@ def maak_eindplaat_met_draadgat(breedte, diepte, dikte, draad_maat):
 
 
 def maak_gelaste_moer(draad_maat):
-    """ISO 4032 zeskantmoer, op de eindplaat gelast, met kerngat voor de bout."""
+    """ISO 4032 hex nut, welded on the end plate, with tap-drill hole for the bolt."""
     sleutel, hoogte, kern = MOER_MATEN.get(draad_maat, MOER_MATEN["M12"])
     straal = sleutel / math.sqrt(3.0)
     punten = []
@@ -258,7 +258,7 @@ def _pas_weergave_toe(obj):
         view.LineColor = (0.15, 0.16, 0.18)
         view.DisplayMode = "Flat Lines"
     except Exception as exc:
-        App.Console.PrintError("VoronTafel weergave: {}\n".format(exc))
+        App.Console.PrintError("VoronTafel appearance: {}\n".format(exc))
     try:
         if hasattr(view, "ShapeAppearance") and materialen:
             view.ShapeAppearance = materialen
@@ -267,7 +267,7 @@ def _pas_weergave_toe(obj):
             view.DiffuseColor = kleuren
         Gui.updateGui()
     except Exception as exc:
-        App.Console.PrintError("VoronTafel weergave: {}\n".format(exc))
+        App.Console.PrintError("VoronTafel appearance: {}\n".format(exc))
 
 
 def _macro_map():
@@ -282,7 +282,7 @@ def _macro_map():
 def _gd_caster_step_pad():
     pad = os.path.join(_macro_map(), GD_CASTER_STEP)
     if not os.path.isfile(pad):
-        raise FileNotFoundError(f"GD-40-S STEP niet gevonden naast de macro: {pad}")
+        raise FileNotFoundError(f"GD-40-S STEP not found next to the macro: {pad}")
     return pad
 
 
@@ -294,7 +294,7 @@ def _laad_gd_caster():
 
 
 def maak_stelvoet(hoogte=50.0, draad_maat="M12", voet_dia=50.0):
-    """Maakt een zware machine-stelvoet met draadstang en rubber schotel."""
+    """Creates a heavy-duty levelling foot with threaded rod and rubber pad."""
     draad_dia = {"M8": 8.0, "M10": 10.0, "M12": 12.0}.get(draad_maat, 12.0)
     stang = Part.makeCylinder(
         draad_dia / 2.0, hoogte + 15.0,
@@ -309,110 +309,110 @@ def maak_stelvoet(hoogte=50.0, draad_maat="M12", voet_dia=50.0):
 
 class VoronTafelParametrisch:
     """
-    FreeCAD FeaturePython object waarbij alle liggers (voor, achter, links, rechts)
-    en dwarsbalken strikt rechtop staan.
+    FreeCAD FeaturePython object in which all beams (front, back, left, right)
+    and crossbeams are strictly upright.
     """
 
     def __init__(self, obj, config=None):
         obj.Proxy = self
         cfg = config or {}
 
-        # --- 1. HOOFDAFMETINGEN (stalen frame, excl. bladen en wielen) ---
-        obj.addProperty("App::PropertyLength", "Lengte_X", "1_Afmetingen",
-                        "Totale buitenbreedte van het stalen frame in X (mm)").Lengte_X = cfg.get("Lengte_X", 850.0)
-        obj.addProperty("App::PropertyLength", "Diepte_Y", "1_Afmetingen",
-                        "Totale buitendiepte van het stalen frame in Y (mm)").Diepte_Y = cfg.get("Diepte_Y", 680.0)
-        obj.addProperty("App::PropertyLength", "Hoogte_Z", "1_Afmetingen",
-                        "Hoogte van de stalen poten in Z (mm, excl. bladen en wielen)").Hoogte_Z = cfg.get("Hoogte_Z", 620.0)
+        # --- 1. MAIN DIMENSIONS (steel frame, excl. boards and wheels) ---
+        obj.addProperty("App::PropertyLength", "Lengte_X", "1_Dimensions",
+                        "Total outside width of the steel frame in X (mm)").Lengte_X = cfg.get("Lengte_X", 850.0)
+        obj.addProperty("App::PropertyLength", "Diepte_Y", "1_Dimensions",
+                        "Total outside depth of the steel frame in Y (mm)").Diepte_Y = cfg.get("Diepte_Y", 680.0)
+        obj.addProperty("App::PropertyLength", "Hoogte_Z", "1_Dimensions",
+                        "Height of the steel legs in Z (mm, excl. boards and wheels)").Hoogte_Z = cfg.get("Hoogte_Z", 620.0)
 
-        # --- 2. STALEN PROFIEL KEUZE (alle liggers voor/achter/links/rechts rechtop) ---
-        obj.addProperty("App::PropertyEnumeration", "Profiel_Poten", "2_Staal_Profielen",
-                        "Metalon kokerprofiel voor de 4 verticale poten")
+        # --- 2. STEEL PROFILE CHOICE (all beams front/back/left/right upright) ---
+        obj.addProperty("App::PropertyEnumeration", "Profiel_Poten", "2_Steel_Profiles",
+                        "Steel tube profile for the 4 vertical legs")
         obj.Profiel_Poten = list(PROFIEL_BIBLIOTHEEK.keys())
         obj.Profiel_Poten = cfg.get("Profiel_Poten", "40x40x2.0 (Chapa 14)")
 
-        obj.addProperty("App::PropertyEnumeration", "Profiel_Liggers", "2_Staal_Profielen",
-                        "Metalon kokerprofiel voor alle liggers (voor, achter, links, rechts - rechtop)")
+        obj.addProperty("App::PropertyEnumeration", "Profiel_Liggers", "2_Steel_Profiles",
+                        "Steel tube profile for all beams (front, back, left, right - upright)")
         obj.Profiel_Liggers = list(PROFIEL_BIBLIOTHEEK.keys())
         obj.Profiel_Liggers = cfg.get("Profiel_Liggers", "60x40x2.0 (Chapa 14)")
 
-        obj.addProperty("App::PropertyEnumeration", "Profiel_Dwarsbalken", "2_Staal_Profielen",
-                        "Metalon kokerprofiel voor de tussenliggende dwarsbalken (altijd rechtop)")
+        obj.addProperty("App::PropertyEnumeration", "Profiel_Dwarsbalken", "2_Steel_Profiles",
+                        "Steel tube profile for the intermediate crossbeams (always upright)")
         obj.Profiel_Dwarsbalken = list(PROFIEL_BIBLIOTHEEK.keys())
         obj.Profiel_Dwarsbalken = cfg.get("Profiel_Dwarsbalken", "60x40x2.0 (Chapa 14)")
 
-        # --- 3. BOVEN- EN ONDERFRAME + DWARSBALKEN ---
-        obj.addProperty("App::PropertyLength", "Hoogte_Onderframe", "3_Dwarsbalken",
-                        "Afstand van onderkant poot tot onderkant onderste liggers (mm)").Hoogte_Onderframe = cfg.get("Hoogte_Onderframe", 150.0)
+        # --- 3. UPPER AND LOWER FRAME + CROSSBEAMS ---
+        obj.addProperty("App::PropertyLength", "Hoogte_Onderframe", "3_Crossbeams",
+                        "Distance from bottom of leg to bottom of lower beams (mm)").Hoogte_Onderframe = cfg.get("Hoogte_Onderframe", 150.0)
 
-        obj.addProperty("App::PropertyInteger", "Aantal_Dwarsbalken_Boven", "3_Dwarsbalken",
-                        "Aantal extra dwarsbalken in het bovenframe (0, 1, 2, ...)").Aantal_Dwarsbalken_Boven = cfg.get("Aantal_Dwarsbalken_Boven", 1)
+        obj.addProperty("App::PropertyInteger", "Aantal_Dwarsbalken_Boven", "3_Crossbeams",
+                        "Number of extra crossbeams in the upper frame (0, 1, 2, ...)").Aantal_Dwarsbalken_Boven = cfg.get("Aantal_Dwarsbalken_Boven", 1)
 
-        obj.addProperty("App::PropertyInteger", "Aantal_Dwarsbalken_Onder", "3_Dwarsbalken",
-                        "Aantal extra dwarsbalken in het onderframe (0, 1, 2, ...)").Aantal_Dwarsbalken_Onder = cfg.get("Aantal_Dwarsbalken_Onder", 1)
+        obj.addProperty("App::PropertyInteger", "Aantal_Dwarsbalken_Onder", "3_Crossbeams",
+                        "Number of extra crossbeams in the lower frame (0, 1, 2, ...)").Aantal_Dwarsbalken_Onder = cfg.get("Aantal_Dwarsbalken_Onder", 1)
 
-        obj.addProperty("App::PropertyEnumeration", "Richting_Dwarsbalken", "3_Dwarsbalken",
-                        "Richting waarin de dwarsbalken overspannen")
+        obj.addProperty("App::PropertyEnumeration", "Richting_Dwarsbalken", "3_Crossbeams",
+                        "Direction in which the crossbeams span")
         obj.Richting_Dwarsbalken = DWARSBALK_RICHTING
         obj.Richting_Dwarsbalken = cfg.get("Richting_Dwarsbalken", "Parallel_aan_Diepte_Y")
 
-        # --- 4. WIELEN / STEUNEN & EINDPLAATJES ---
-        obj.addProperty("App::PropertyEnumeration", "Montage_Type", "4_Wielen_En_Steunen",
-                        "Montagewijze onder de poten / liggers")
+        # --- 4. WHEELS / SUPPORTS & END PLATES ---
+        obj.addProperty("App::PropertyEnumeration", "Montage_Type", "4_Wheels_And_Supports",
+                        "Mounting method under the legs / beams")
         obj.Montage_Type = MONTAGE_OPTIES
         obj.Montage_Type = cfg.get("Montage_Type", "Leveling_Casters_GD")
 
-        obj.addProperty("App::PropertyBool", "Eindplaatjes_Aan", "4_Wielen_En_Steunen",
-                        "Vlakke stalen eindplaatjes onder de poten lassen (flush)").Eindplaatjes_Aan = cfg.get("Eindplaatjes_Aan", True)
+        obj.addProperty("App::PropertyBool", "Eindplaatjes_Aan", "4_Wheels_And_Supports",
+                        "Flat steel end plates welded under the legs (flush)").Eindplaatjes_Aan = cfg.get("Eindplaatjes_Aan", True)
 
-        obj.addProperty("App::PropertyLength", "Eindplaat_Dikte", "4_Wielen_En_Steunen",
-                        "Dikte van de gelaste eindplaatjes (mm)").Eindplaat_Dikte = cfg.get("Eindplaat_Dikte", 6.0)
+        obj.addProperty("App::PropertyLength", "Eindplaat_Dikte", "4_Wheels_And_Supports",
+                        "Thickness of the welded end plates (mm)").Eindplaat_Dikte = cfg.get("Eindplaat_Dikte", 6.0)
 
-        obj.addProperty("App::PropertyEnumeration", "Schroefdraad_Maat", "4_Wielen_En_Steunen",
-                        "Centraal schroefdraad in de eindplaatjes / montageplaten")
+        obj.addProperty("App::PropertyEnumeration", "Schroefdraad_Maat", "4_Wheels_And_Supports",
+                        "Central thread in the end plates / mounting plates")
         obj.Schroefdraad_Maat = SCHROEFDRAAD_OPTIES
         obj.Schroefdraad_Maat = cfg.get("Schroefdraad_Maat", "M12")
 
-        obj.addProperty("App::PropertyLength", "Hoogte_Caster_Of_Voet", "4_Wielen_En_Steunen",
-                         "Inbouwhoogte van stelvoet onder het frame (mm); GD-40-S gebruikt de STEP").Hoogte_Caster_Of_Voet = cfg.get("Hoogte_Caster_Of_Voet", 82.0)
+        obj.addProperty("App::PropertyLength", "Hoogte_Caster_Of_Voet", "4_Wheels_And_Supports",
+                         "Installation height of the levelling foot under the frame (mm); GD-40-S uses the STEP").Hoogte_Caster_Of_Voet = cfg.get("Hoogte_Caster_Of_Voet", 82.0)
 
-        # --- 5. HOUTEN BOVEN- EN ONDERBLAD ---
-        obj.addProperty("App::PropertyBool", "Bovenblad_Aan", "5_Houten_Bladen",
-                        "Houten bovenblad toevoegen").Bovenblad_Aan = cfg.get("Bovenblad_Aan", True)
-        obj.addProperty("App::PropertyLength", "Bovenblad_Dikte", "5_Houten_Bladen",
-                        "Dikte van het bovenblad (bijv. 25 mm Compensado Naval)").Bovenblad_Dikte = cfg.get("Bovenblad_Dikte", 25.0)
-        obj.addProperty("App::PropertyLength", "Bovenblad_Oversteek", "5_Houten_Bladen",
-                        "Oversteek rondom buiten het stalen frame (0 mm = volledig flush)").Bovenblad_Oversteek = cfg.get("Bovenblad_Oversteek", 0.0)
+        # --- 5. WOODEN TOP AND LOWER BOARDS ---
+        obj.addProperty("App::PropertyBool", "Bovenblad_Aan", "5_Wooden_Boards",
+                        "Add wooden top board").Bovenblad_Aan = cfg.get("Bovenblad_Aan", True)
+        obj.addProperty("App::PropertyLength", "Bovenblad_Dikte", "5_Wooden_Boards",
+                        "Thickness of the top board (e.g. 25 mm marine plywood)").Bovenblad_Dikte = cfg.get("Bovenblad_Dikte", 25.0)
+        obj.addProperty("App::PropertyLength", "Bovenblad_Oversteek", "5_Wooden_Boards",
+                        "Overhang around the outside of the steel frame (0 mm = fully flush)").Bovenblad_Oversteek = cfg.get("Bovenblad_Oversteek", 0.0)
 
-        obj.addProperty("App::PropertyBool", "Onderblad_Aan", "5_Houten_Bladen",
-                        "Houten onderblad / legplank toevoegen").Onderblad_Aan = cfg.get("Onderblad_Aan", True)
-        obj.addProperty("App::PropertyLength", "Onderblad_Dikte", "5_Houten_Bladen",
-                        "Dikte van het onderblad (bijv. 18 mm Compensado)").Onderblad_Dikte = cfg.get("Onderblad_Dikte", 18.0)
-        obj.addProperty("App::PropertyEnumeration", "Onderblad_Plaatsing", "5_Houten_Bladen",
-                        "Bovenop onderframe of verzonken tussen de liggers")
+        obj.addProperty("App::PropertyBool", "Onderblad_Aan", "5_Wooden_Boards",
+                        "Add wooden lower board / shelf").Onderblad_Aan = cfg.get("Onderblad_Aan", True)
+        obj.addProperty("App::PropertyLength", "Onderblad_Dikte", "5_Wooden_Boards",
+                        "Thickness of the lower board (e.g. 18 mm plywood)").Onderblad_Dikte = cfg.get("Onderblad_Dikte", 18.0)
+        obj.addProperty("App::PropertyEnumeration", "Onderblad_Plaatsing", "5_Wooden_Boards",
+                        "On top of lower frame or sunk between the beams")
         obj.Onderblad_Plaatsing = ONDERBLAD_POSITIE
         obj.Onderblad_Plaatsing = cfg.get("Onderblad_Plaatsing", "Bovenop_Onderframe")
 
-        # --- 6. AUTOMATISCH BEREKENDE INFORMATIE (Alleen-lezen) ---
-        obj.addProperty("App::PropertyLength", "Totale_Werkhoogte", "6_Samenvatting",
-                        "Totale hoogte incl. wielen/voeten en bovenblad (mm)")
+        # --- 6. AUTOMATICALLY COMPUTED INFORMATION (read-only) ---
+        obj.addProperty("App::PropertyLength", "Totale_Werkhoogte", "6_Summary",
+                        "Total height incl. wheels/feet and top board (mm)")
         obj.setEditorMode("Totale_Werkhoogte", 1)
 
-        obj.addProperty("App::PropertyFloat", "Geschat_Staalgewicht_kg", "6_Samenvatting",
-                        "Geschat gewicht van het stalen frame + eindplaatjes (kg)")
+        obj.addProperty("App::PropertyFloat", "Geschat_Staalgewicht_kg", "6_Summary",
+                        "Estimated weight of the steel frame + end plates (kg)")
         obj.setEditorMode("Geschat_Staalgewicht_kg", 1)
 
-        obj.addProperty("App::PropertyStringList", "Stuklijst", "6_Samenvatting",
-                        "BOM-regels: onderdeel|profiel|aantal|lengte (mm)")
+        obj.addProperty("App::PropertyStringList", "Stuklijst", "6_Summary",
+                        "BOM rows: part|profile|quantity|length (mm)")
         obj.setEditorMode("Stuklijst", 1)
 
-        obj.addProperty("App::PropertyEnumeration", "Weergave", "7_Weergave",
-                        "Samengevoegd of exploded weergeven (alleen posities, geen afmetingen)")
+        obj.addProperty("App::PropertyEnumeration", "Weergave", "7_Display",
+                        "Show assembled or exploded (positions only, no dimensions)")
         obj.Weergave = WEERGAVE_OPTIES
         obj.Weergave = cfg.get("Weergave", "Samengevoegd")
 
-        obj.addProperty("App::PropertyIntegerList", "Materiaal_Faces", "7_Weergave",
-                        "Aantal vlakken per materiaal: staal, hardware, hout")
+        obj.addProperty("App::PropertyIntegerList", "Materiaal_Faces", "7_Display",
+                        "Number of faces per material: steel, hardware, wood")
         obj.Materiaal_Faces = [0, 0, 0]
         obj.setEditorMode("Materiaal_Faces", 1)
 
@@ -430,24 +430,24 @@ class VoronTafelParametrisch:
 
     def onDocumentRestored(self, obj):
         if not hasattr(obj, "Stuklijst"):
-            obj.addProperty("App::PropertyStringList", "Stuklijst", "6_Samenvatting",
-                            "BOM-regels: onderdeel|profiel|aantal|lengte (mm)")
+            obj.addProperty("App::PropertyStringList", "Stuklijst", "6_Summary",
+                            "BOM rows: part|profile|quantity|length (mm)")
             obj.setEditorMode("Stuklijst", 1)
         if not hasattr(obj, "Weergave"):
-            obj.addProperty("App::PropertyEnumeration", "Weergave", "7_Weergave",
-                            "Samengevoegd of exploded weergeven (alleen posities, geen afmetingen)")
+            obj.addProperty("App::PropertyEnumeration", "Weergave", "7_Display",
+                            "Show assembled or exploded (positions only, no dimensions)")
             obj.Weergave = WEERGAVE_OPTIES
             obj.Weergave = "Samengevoegd"
         if not hasattr(obj, "Materiaal_Faces"):
-            obj.addProperty("App::PropertyIntegerList", "Materiaal_Faces", "7_Weergave",
-                            "Aantal vlakken per materiaal: staal, hardware, hout")
+            obj.addProperty("App::PropertyIntegerList", "Materiaal_Faces", "7_Display",
+                            "Number of faces per material: steel, hardware, wood")
             obj.Materiaal_Faces = [0, 0, 0]
             obj.setEditorMode("Materiaal_Faces", 1)
 
     def _haal_profiel_rechtop(self, naam):
         """
-        Geeft (dikte_horizontaal, hoogte_verticaal, wanddikte, radius) waarbij
-        de grootste profielmaat altijd verticaal (hoogte_verticaal) staat.
+        Gives (dikte_horizontaal, hoogte_verticaal, wanddikte, radius) where
+        the largest profile dimension is always vertical (hoogte_verticaal).
         """
         b, h, wand, r = PROFIEL_BIBLIOTHEEK[naam]
         return min(b, h), max(b, h), wand, r
@@ -478,7 +478,7 @@ class VoronTafelParametrisch:
         poot_x = [p_b / 2.0, Lx - p_b / 2.0]
         poot_y = [p_h / 2.0, Ly - p_h / 2.0]
 
-        # 1. DE 4 VERTICALE POTEN
+        # 1. THE 4 VERTICAL LEGS
         for px in poot_x:
             for py in poot_y:
                 poot = maak_verticale_poot(p_b, p_h, Hz, p_wand, p_r)
@@ -489,10 +489,10 @@ class VoronTafelParametrisch:
                     0.0,
                 )
                 staal_delen.append(verschuif(poot, poot_offset))
-        stuklijst.append(("Poot", obj.Profiel_Poten, 4, Hz))
+        stuklijst.append(("Leg", obj.Profiel_Poten, 4, Hz))
 
         def bouw_frame_laag(z_hart, naam_laag, aantal_dwars, laag_offset):
-            # VOOR- en ACHTERLIGGER (langs X, STRIKT RECHTOP: hoogte_verticaal langs Z)
+            # FRONT and BACK BEAM (along X, STRICTLY UPRIGHT: hoogte_verticaal along Z)
             x_start_va = p_b
             x_end_va = Lx - p_b
             voor_achter_len = x_end_va - x_start_va
@@ -513,9 +513,9 @@ class VoronTafelParametrisch:
             if ligger_achter:
                 staal_delen.append(verschuif(ligger_achter, laag_offset, dy=EXPLODE_FRAME_XY))
 
-            stuklijst.append((f"{naam_laag} voor + achter (rechtop)", obj.Profiel_Liggers, 2, voor_achter_len))
+            stuklijst.append((f"{naam_laag} front + back (upright)", obj.Profiel_Liggers, 2, voor_achter_len))
 
-            # LINKER- en RECHTERLIGGER (langs Y, STRIKT RECHTOP: hoogte_verticaal langs Z)
+            # LEFT and RIGHT BEAM (along Y, STRICTLY UPRIGHT: hoogte_verticaal along Z)
             y_start_lr = p_h
             y_end_lr = Ly - p_h
             links_rechts_len = y_end_lr - y_start_lr
@@ -536,9 +536,9 @@ class VoronTafelParametrisch:
             if ligger_rechts:
                 staal_delen.append(verschuif(ligger_rechts, laag_offset, dx=EXPLODE_FRAME_XY))
 
-            stuklijst.append((f"{naam_laag} links + rechts (rechtop)", obj.Profiel_Liggers, 2, links_rechts_len))
+            stuklijst.append((f"{naam_laag} left + right (upright)", obj.Profiel_Liggers, 2, links_rechts_len))
 
-            # DWARSBALKEN (STRIKT RECHTOP)
+            # CROSSBEAMS (STRICTLY UPRIGHT)
             n = max(0, int(aantal_dwars))
             if n > 0:
                 if obj.Richting_Dwarsbalken == "Parallel_aan_Diepte_Y":
@@ -556,7 +556,7 @@ class VoronTafelParametrisch:
                         dwars_dy = 0.0
                         if db:
                             staal_delen.append(verschuif(db, laag_offset, dx=dwars_dx, dy=dwars_dy))
-                    stuklijst.append((f"{naam_laag} dwarsbalk Y (rechtop)", obj.Profiel_Dwarsbalken, n, dwars_len))
+                    stuklijst.append((f"{naam_laag} crossbeam Y (upright)", obj.Profiel_Dwarsbalken, n, dwars_len))
                 else:
                     x_s = l_dikte
                     x_e = Lx - l_dikte
@@ -572,18 +572,18 @@ class VoronTafelParametrisch:
                         dwars_dy = (i - (n + 1) / 2.0) * EXPLODE_DWARS_STAP
                         if db:
                             staal_delen.append(verschuif(db, laag_offset, dx=dwars_dx, dy=dwars_dy))
-                    stuklijst.append((f"{naam_laag} dwarsbalk X (rechtop)", obj.Profiel_Dwarsbalken, n, dwars_len))
+                    stuklijst.append((f"{naam_laag} crossbeam X (upright)", obj.Profiel_Dwarsbalken, n, dwars_len))
 
-        # 2. BOVENFRAME (bovenkant ligger gelijk met bovenkant poten = Hz)
+        # 2. UPPER FRAME (top of beam level with top of legs = Hz)
         z_hart_boven = Hz - l_hoogte / 2.0
-        bouw_frame_laag(z_hart_boven, "Bovenframe", obj.Aantal_Dwarsbalken_Boven, z_offset("bovenframe"))
+        bouw_frame_laag(z_hart_boven, "Upper frame", obj.Aantal_Dwarsbalken_Boven, z_offset("bovenframe"))
 
-        # 3. ONDERFRAME (onderkant ligger op Hoogte_Onderframe)
+        # 3. LOWER FRAME (bottom of beam at Hoogte_Onderframe)
         z_onder_ligger = float(obj.Hoogte_Onderframe)
         z_hart_onder = z_onder_ligger + l_hoogte / 2.0
-        bouw_frame_laag(z_hart_onder, "Onderframe", obj.Aantal_Dwarsbalken_Onder, z_offset("onderframe"))
+        bouw_frame_laag(z_hart_onder, "Lower frame", obj.Aantal_Dwarsbalken_Onder, z_offset("onderframe"))
 
-        # 4. EINDPLAATJES + WIELEN / STEUNEN
+        # 4. END PLATES + WHEELS / SUPPORTS
         plaat_dikte = float(obj.Eindplaat_Dikte) if obj.Eindplaatjes_Aan else 0.0
         draad = str(obj.Schroefdraad_Maat)
         voet_h = float(obj.Hoogte_Caster_Of_Voet)
@@ -599,8 +599,8 @@ class VoronTafelParametrisch:
                     moer = moer_basis.copy()
                     moer.translate(App.Vector(px, py, 0.0))
                     staal_delen.append(verschuif(moer, z_offset("eindplaat")))
-            stuklijst.append((f"Eindplaat {int(p_b)}x{int(p_h)}x{int(plaat_dikte)} ({draad})", "Plaatstaal", 4, plaat_dikte))
-            stuklijst.append((f"Zeskantmoer {draad} (gelast op eindplaat)", "Staal", 4, MOER_MATEN[draad][1]))
+            stuklijst.append((f"End plate {int(p_b)}x{int(p_h)}x{int(plaat_dikte)} ({draad})", "Plate steel", 4, plaat_dikte))
+            stuklijst.append((f"Hex nut {draad} (welded on end plate)", "Steel", 4, MOER_MATEN[draad][1]))
 
         hardware_delen = []
         z_montage_vlak = -plaat_dikte
@@ -624,9 +624,9 @@ class VoronTafelParametrisch:
         if gd_caster is not None:
             stuklijst.append(("GD-40-S leveling caster", "STEP GD-40-S", 4, gd_hoogte))
         elif montage == "Stelvoeten":
-            stuklijst.append(("Stelvoet", draad, 4, voet_h))
+            stuklijst.append(("Leveling foot", draad, 4, voet_h))
 
-        # 5. HOUTEN BOVEN- EN ONDERBLAD
+        # 5. WOODEN TOP AND LOWER BOARDS
         hout_delen = []
         boven_dikte = float(obj.Bovenblad_Dikte) if obj.Bovenblad_Aan else 0.0
         oversteek = float(obj.Bovenblad_Oversteek)
@@ -693,23 +693,23 @@ class VoronTafelParametrisch:
                 for naam, prof, aantal, lengte in stuklijst
             ]
 
-        App.Console.PrintMessage("\n=== STUKLIJST VORON STALEN TAFEL ===\n")
+        App.Console.PrintMessage("\n=== PARTS LIST VORON STEEL TABLE ===\n")
         for onderdeel, prof, aantal, lengte_mm in stuklijst:
             App.Console.PrintMessage(
                 f"- {onderdeel}: {aantal}x {prof} @ {lengte_mm:.1f} mm\n"
             )
         App.Console.PrintMessage(
-            f"Geschat staalgewicht (incl. eindplaatjes): {staal_gewicht_kg:.2f} kg | "
-            f"Totale werkhoogte: {float(obj.Totale_Werkhoogte):.1f} mm\n"
+            f"Estimated steel weight (incl. end plates): {staal_gewicht_kg:.2f} kg | "
+            f"Total working height: {float(obj.Totale_Werkhoogte):.1f} mm\n"
         )
 
 
 class VoronTafelDialoog(QtWidgets.QDialog):
-    """Startdialoog voor snelle invoer van de hoofdparameters (alle liggers rechtop)."""
+    """Start dialog for quick input of the main parameters (all beams upright)."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Voron 2.4 Stalen Tafel - Parameters")
+        self.setWindowTitle("Voron 2.4 Steel Table - Parameters")
         self.setMinimumWidth(420)
 
         layout = QtWidgets.QFormLayout(self)
@@ -756,27 +756,27 @@ class VoronTafelDialoog(QtWidgets.QDialog):
         self.in_bovenblad = QtWidgets.QDoubleSpinBox()
         self.in_bovenblad.setRange(0, 60)
         self.in_bovenblad.setValue(25.0)
-        self.in_bovenblad.setSuffix(" mm (0 = uit)")
+        self.in_bovenblad.setSuffix(" mm (0 = off)")
 
         self.in_onderblad = QtWidgets.QDoubleSpinBox()
         self.in_onderblad.setRange(0, 60)
         self.in_onderblad.setValue(18.0)
-        self.in_onderblad.setSuffix(" mm (0 = uit)")
+        self.in_onderblad.setSuffix(" mm (0 = off)")
 
-        self.chk_explode = QtWidgets.QCheckBox("Exploded view weergeven")
+        self.chk_explode = QtWidgets.QCheckBox("Show exploded view")
 
-        layout.addRow("Breedte X:", self.in_x)
-        layout.addRow("Diepte Y:", self.in_y)
-        layout.addRow("Hoogte Z (staal):", self.in_z)
-        layout.addRow("Profiel poten:", self.cb_poten)
-        layout.addRow("Profiel liggers (voor/achter/links/rechts rechtop):", self.cb_liggers)
-        layout.addRow("Dwarsbalken boven:", self.in_dwars_boven)
-        layout.addRow("Dwarsbalken onder:", self.in_dwars_onder)
-        layout.addRow("Wielen / Steunen:", self.cb_montage)
-        layout.addRow("Centraal schroefdraad:", self.cb_draad)
-        layout.addRow("Houten bovenblad dikte:", self.in_bovenblad)
-        layout.addRow("Houten onderblad dikte:", self.in_onderblad)
-        layout.addRow("Weergave:", self.chk_explode)
+        layout.addRow("Width X:", self.in_x)
+        layout.addRow("Depth Y:", self.in_y)
+        layout.addRow("Height Z (steel):", self.in_z)
+        layout.addRow("Leg profile:", self.cb_poten)
+        layout.addRow("Beam profile (front/back/left/right upright):", self.cb_liggers)
+        layout.addRow("Crossbeams upper:", self.in_dwars_boven)
+        layout.addRow("Crossbeams lower:", self.in_dwars_onder)
+        layout.addRow("Wheels / Supports:", self.cb_montage)
+        layout.addRow("Central thread:", self.cb_draad)
+        layout.addRow("Top board thickness:", self.in_bovenblad)
+        layout.addRow("Lower board thickness:", self.in_onderblad)
+        layout.addRow("Display:", self.chk_explode)
 
         knoppen = QtWidgets.QDialogButtonBox(
             QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel
@@ -809,9 +809,9 @@ def _vul_stuklijst_blad(doc, regels):
     blad = doc.getObject("Stuklijst")
     if blad is None or blad.TypeId != "Spreadsheet::Sheet":
         blad = doc.addObject("Spreadsheet::Sheet", "Stuklijst")
-    blad.Label = "Stuklijst Voron Tafel"
+    blad.Label = "Voron Table parts list"
     blad.clearAll()
-    for kolom, tekst in zip("ABCD", ("Onderdeel", "Profiel / materiaal", "Aantal", "Lengte (mm)")):
+    for kolom, tekst in zip("ABCD", ("Part", "Profile / material", "Quantity", "Length (mm)")):
         blad.set(f"{kolom}1", tekst)
     for rij, regel in enumerate(regels, start=2):
         onderdeel, prof, aantal, lengte = str(regel).split("|")
@@ -827,10 +827,10 @@ def _vul_stuklijst_blad(doc, regels):
 
 
 # ============================================================
-# Nieuwe boomstructuur: App::Part met VarSet + per-onderdeel
-# PartDesign Bodies (sketches). De legacy klasse
-# VoronTafelParametrisch hierboven blijft bestaan zodat oude
-# documenten met een VoronTafel-object nog herstellen.
+# New tree structure: App::Part with VarSet + per-part
+# PartDesign bodies (sketches). The legacy class
+# VoronTafelParametrisch above is retained so old
+# documents with a VoronTafel object still restore.
 # ============================================================
 
 def _rechtop(naam):
@@ -868,35 +868,35 @@ def _maak_parameters(doc, container, cfg):
         setattr(p, naam, list(opties))
         setattr(p, naam, waarde)
 
-    lengte("Lengte_X", "1_Afmetingen", cfg.get("Lengte_X", 850.0), "Totale buitenbreedte van het stalen frame in X (mm)")
-    lengte("Diepte_Y", "1_Afmetingen", cfg.get("Diepte_Y", 680.0), "Totale buitendiepte van het stalen frame in Y (mm)")
-    lengte("Hoogte_Z", "1_Afmetingen", cfg.get("Hoogte_Z", 620.0), "Hoogte van de stalen poten in Z (mm, excl. bladen en wielen)")
+    lengte("Lengte_X", "1_Dimensions", cfg.get("Lengte_X", 850.0), "Total outside width of the steel frame in X (mm)")
+    lengte("Diepte_Y", "1_Dimensions", cfg.get("Diepte_Y", 680.0), "Total outside depth of the steel frame in Y (mm)")
+    lengte("Hoogte_Z", "1_Dimensions", cfg.get("Hoogte_Z", 620.0), "Height of the steel legs in Z (mm, excl. boards and wheels)")
 
-    enum("Profiel_Poten", "2_Staal_Profielen", PROFIEL_BIBLIOTHEEK.keys(), cfg.get("Profiel_Poten", "40x40x2.0 (Chapa 14)"), "Metalon kokerprofiel voor de 4 verticale poten")
-    enum("Profiel_Liggers", "2_Staal_Profielen", PROFIEL_BIBLIOTHEEK.keys(), cfg.get("Profiel_Liggers", "60x40x2.0 (Chapa 14)"), "Metalon kokerprofiel voor alle liggers (rechtop)")
-    enum("Profiel_Dwarsbalken", "2_Staal_Profielen", PROFIEL_BIBLIOTHEEK.keys(), cfg.get("Profiel_Dwarsbalken", "60x40x2.0 (Chapa 14)"), "Metalon kokerprofiel voor de dwarsbalken (rechtop)")
+    enum("Profiel_Poten", "2_Steel_Profiles", PROFIEL_BIBLIOTHEEK.keys(), cfg.get("Profiel_Poten", "40x40x2.0 (Chapa 14)"), "Steel tube profile for the 4 vertical legs")
+    enum("Profiel_Liggers", "2_Steel_Profiles", PROFIEL_BIBLIOTHEEK.keys(), cfg.get("Profiel_Liggers", "60x40x2.0 (Chapa 14)"), "Steel tube profile for all beams (upright)")
+    enum("Profiel_Dwarsbalken", "2_Steel_Profiles", PROFIEL_BIBLIOTHEEK.keys(), cfg.get("Profiel_Dwarsbalken", "60x40x2.0 (Chapa 14)"), "Steel tube profile for the crossbeams (upright)")
 
-    lengte("Hoogte_Onderframe", "3_Dwarsbalken", cfg.get("Hoogte_Onderframe", 150.0), "Afstand van onderkant poot tot onderkant onderste liggers (mm)")
-    geheel("Aantal_Dwarsbalken_Boven", "3_Dwarsbalken", cfg.get("Aantal_Dwarsbalken_Boven", 1), "Aantal dwarsbalken in het bovenframe (wordt bij genereren vastgelegd)")
-    geheel("Aantal_Dwarsbalken_Onder", "3_Dwarsbalken", cfg.get("Aantal_Dwarsbalken_Onder", 1), "Aantal dwarsbalken in het onderframe (wordt bij genereren vastgelegd)")
-    enum("Richting_Dwarsbalken", "3_Dwarsbalken", DWARSBALK_RICHTING, cfg.get("Richting_Dwarsbalken", "Parallel_aan_Diepte_Y"), "Richting waarin de dwarsbalken overspannen (bij genereren vastgelegd)")
+    lengte("Hoogte_Onderframe", "3_Crossbeams", cfg.get("Hoogte_Onderframe", 150.0), "Distance from bottom of leg to bottom of lower beams (mm)")
+    geheel("Aantal_Dwarsbalken_Boven", "3_Crossbeams", cfg.get("Aantal_Dwarsbalken_Boven", 1), "Number of crossbeams in the upper frame (fixed at generation)")
+    geheel("Aantal_Dwarsbalken_Onder", "3_Crossbeams", cfg.get("Aantal_Dwarsbalken_Onder", 1), "Number of crossbeams in the lower frame (fixed at generation)")
+    enum("Richting_Dwarsbalken", "3_Crossbeams", DWARSBALK_RICHTING, cfg.get("Richting_Dwarsbalken", "Parallel_aan_Diepte_Y"), "Direction in which the crossbeams span (fixed at generation)")
 
-    enum("Montage_Type", "4_Wielen_En_Steunen", MONTAGE_OPTIES, cfg.get("Montage_Type", "Leveling_Casters_GD"), "Montagewijze onder de poten (bij genereren vastgelegd)")
-    boolean("Eindplaatjes_Aan", "4_Wielen_En_Steunen", cfg.get("Eindplaatjes_Aan", True), "Vlakke stalen eindplaatjes onder de poten lassen (flush); alleen bij genereren vastgelegd")
-    lengte("Eindplaat_Dikte", "4_Wielen_En_Steunen", cfg.get("Eindplaat_Dikte", 6.0), "Dikte van de gelaste eindplaatjes (mm)")
-    enum("Schroefdraad_Maat", "4_Wielen_En_Steunen", SCHROEFDRAAD_OPTIES, cfg.get("Schroefdraad_Maat", "M12"), "Centraal schroefdraad in de eindplaatjes / montageplaten")
-    lengte("Hoogte_Caster_Of_Voet", "4_Wielen_En_Steunen", cfg.get("Hoogte_Caster_Of_Voet", 82.0), "Inbouwhoogte van stelvoet onder het frame (mm); GD-40-S gebruikt de STEP")
+    enum("Montage_Type", "4_Wheels_And_Supports", MONTAGE_OPTIES, cfg.get("Montage_Type", "Leveling_Casters_GD"), "Mounting method under the legs (fixed at generation)")
+    boolean("Eindplaatjes_Aan", "4_Wheels_And_Supports", cfg.get("Eindplaatjes_Aan", True), "Flat steel end plates welded under the legs (flush); fixed at generation only")
+    lengte("Eindplaat_Dikte", "4_Wheels_And_Supports", cfg.get("Eindplaat_Dikte", 6.0), "Thickness of the welded end plates (mm)")
+    enum("Schroefdraad_Maat", "4_Wheels_And_Supports", SCHROEFDRAAD_OPTIES, cfg.get("Schroefdraad_Maat", "M12"), "Central thread in the end plates / mounting plates")
+    lengte("Hoogte_Caster_Of_Voet", "4_Wheels_And_Supports", cfg.get("Hoogte_Caster_Of_Voet", 82.0), "Installation height of the levelling foot under the frame (mm); GD-40-S uses the STEP")
 
-    boolean("Bovenblad_Aan", "5_Houten_Bladen", cfg.get("Bovenblad_Aan", True), "Houten bovenblad toevoegen; alleen bij genereren vastgelegd")
-    lengte("Bovenblad_Dikte", "5_Houten_Bladen", cfg.get("Bovenblad_Dikte", 25.0), "Dikte van het bovenblad (mm)")
-    lengte("Bovenblad_Oversteek", "5_Houten_Bladen", cfg.get("Bovenblad_Oversteek", 0.0), "Oversteek rondom buiten het stalen frame (mm)")
-    boolean("Onderblad_Aan", "5_Houten_Bladen", cfg.get("Onderblad_Aan", True), "Houten onderblad / legplank toevoegen; alleen bij genereren vastgelegd")
-    lengte("Onderblad_Dikte", "5_Houten_Bladen", cfg.get("Onderblad_Dikte", 18.0), "Dikte van het onderblad (mm)")
-    enum("Onderblad_Plaatsing", "5_Houten_Bladen", ONDERBLAD_POSITIE, cfg.get("Onderblad_Plaatsing", "Bovenop_Onderframe"), "Bovenop onderframe of verzonken tussen de liggers (bij genereren vastgelegd)")
+    boolean("Bovenblad_Aan", "5_Wooden_Boards", cfg.get("Bovenblad_Aan", True), "Add wooden top board; fixed at generation only")
+    lengte("Bovenblad_Dikte", "5_Wooden_Boards", cfg.get("Bovenblad_Dikte", 25.0), "Thickness of the top board (mm)")
+    lengte("Bovenblad_Oversteek", "5_Wooden_Boards", cfg.get("Bovenblad_Oversteek", 0.0), "Overhang around the outside of the steel frame (mm)")
+    boolean("Onderblad_Aan", "5_Wooden_Boards", cfg.get("Onderblad_Aan", True), "Add wooden lower board / shelf; fixed at generation only")
+    lengte("Onderblad_Dikte", "5_Wooden_Boards", cfg.get("Onderblad_Dikte", 18.0), "Thickness of the lower board (mm)")
+    enum("Onderblad_Plaatsing", "5_Wooden_Boards", ONDERBLAD_POSITIE, cfg.get("Onderblad_Plaatsing", "Bovenop_Onderframe"), "On top of lower frame or sunk between the beams (fixed at generation)")
 
-    # Afgeleide profiel-/moermat (alleen-lezen, volgen de enums hierboven)
+    # Derived profile/nut dimensions (read-only, follow the enums above)
     def afgeleid(naam, groep, enum_naam, waarden):
-        p.addProperty("App::PropertyLength", naam, groep, "Afgeleid van " + enum_naam)
+        p.addProperty("App::PropertyLength", naam, groep, "Derived from " + enum_naam)
         p.setExpression(naam, _index_expr(enum_naam, waarden))
         p.setEditorMode(naam, 1)
 
@@ -905,30 +905,30 @@ def _maak_parameters(doc, container, cfg):
     hoogtes = [max(t[0], t[1]) for t in profielen]
     wanden = [t[2] for t in profielen]
     radii = [t[3] for t in profielen]
-    afgeleid("Poot_Breedte", "2_Staal_Profielen", "Profiel_Poten", breedtes)
-    afgeleid("Poot_Hoogte", "2_Staal_Profielen", "Profiel_Poten", hoogtes)
-    afgeleid("Poot_Wand", "2_Staal_Profielen", "Profiel_Poten", wanden)
-    afgeleid("Poot_Radius", "2_Staal_Profielen", "Profiel_Poten", radii)
-    afgeleid("Ligger_Dikte", "2_Staal_Profielen", "Profiel_Liggers", breedtes)
-    afgeleid("Ligger_Hoogte", "2_Staal_Profielen", "Profiel_Liggers", hoogtes)
-    afgeleid("Ligger_Wand", "2_Staal_Profielen", "Profiel_Liggers", wanden)
-    afgeleid("Ligger_Radius", "2_Staal_Profielen", "Profiel_Liggers", radii)
-    afgeleid("Dwars_Dikte", "2_Staal_Profielen", "Profiel_Dwarsbalken", breedtes)
-    afgeleid("Dwars_Hoogte", "2_Staal_Profielen", "Profiel_Dwarsbalken", hoogtes)
-    afgeleid("Dwars_Wand", "2_Staal_Profielen", "Profiel_Dwarsbalken", wanden)
-    afgeleid("Dwars_Radius", "2_Staal_Profielen", "Profiel_Dwarsbalken", radii)
-    afgeleid("Moer_Sleutel", "4_Wielen_En_Steunen", "Schroefdraad_Maat", [MOER_MATEN[k][0] for k in SCHROEFDRAAD_OPTIES])
-    afgeleid("Moer_Hoogte", "4_Wielen_En_Steunen", "Schroefdraad_Maat", [MOER_MATEN[k][1] for k in SCHROEFDRAAD_OPTIES])
-    afgeleid("Kerngat_Dia", "4_Wielen_En_Steunen", "Schroefdraad_Maat", [MOER_MATEN[k][2] for k in SCHROEFDRAAD_OPTIES])
-    afgeleid("Draad_Dia", "4_Wielen_En_Steunen", "Schroefdraad_Maat", [{"M8": 8.0, "M10": 10.0, "M12": 12.0}[k] for k in SCHROEFDRAAD_OPTIES])
+    afgeleid("Poot_Breedte", "2_Steel_Profiles", "Profiel_Poten", breedtes)
+    afgeleid("Poot_Hoogte", "2_Steel_Profiles", "Profiel_Poten", hoogtes)
+    afgeleid("Poot_Wand", "2_Steel_Profiles", "Profiel_Poten", wanden)
+    afgeleid("Poot_Radius", "2_Steel_Profiles", "Profiel_Poten", radii)
+    afgeleid("Ligger_Dikte", "2_Steel_Profiles", "Profiel_Liggers", breedtes)
+    afgeleid("Ligger_Hoogte", "2_Steel_Profiles", "Profiel_Liggers", hoogtes)
+    afgeleid("Ligger_Wand", "2_Steel_Profiles", "Profiel_Liggers", wanden)
+    afgeleid("Ligger_Radius", "2_Steel_Profiles", "Profiel_Liggers", radii)
+    afgeleid("Dwars_Dikte", "2_Steel_Profiles", "Profiel_Dwarsbalken", breedtes)
+    afgeleid("Dwars_Hoogte", "2_Steel_Profiles", "Profiel_Dwarsbalken", hoogtes)
+    afgeleid("Dwars_Wand", "2_Steel_Profiles", "Profiel_Dwarsbalken", wanden)
+    afgeleid("Dwars_Radius", "2_Steel_Profiles", "Profiel_Dwarsbalken", radii)
+    afgeleid("Moer_Sleutel", "4_Wheels_And_Supports", "Schroefdraad_Maat", [MOER_MATEN[k][0] for k in SCHROEFDRAAD_OPTIES])
+    afgeleid("Moer_Hoogte", "4_Wheels_And_Supports", "Schroefdraad_Maat", [MOER_MATEN[k][1] for k in SCHROEFDRAAD_OPTIES])
+    afgeleid("Kerngat_Dia", "4_Wheels_And_Supports", "Schroefdraad_Maat", [MOER_MATEN[k][2] for k in SCHROEFDRAAD_OPTIES])
+    afgeleid("Draad_Dia", "4_Wheels_And_Supports", "Schroefdraad_Maat", [{"M8": 8.0, "M10": 10.0, "M12": 12.0}[k] for k in SCHROEFDRAAD_OPTIES])
 
-    p.addProperty("App::PropertyFloat", "Explode", "7_Weergave", "0 = samengevoegd, 1 = volledig exploded")
+    p.addProperty("App::PropertyFloat", "Explode", "7_Display", "0 = assembled, 1 = fully exploded")
     p.Explode = 1.0 if cfg.get("Weergave", "Samengevoegd") == "Explode" else 0.0
 
-    # Structurele keuzes worden alleen bij genereren toegepast (de macro bouwt
-    # dan wel/geen bodies en kiest sketchvlakken). Ze blijven zichtbaar als
-    # documentatie van die generatie, maar staan greyed-out in de editor zodat
-    # ze niet als live-parameter overkomen. Wijzigen = opnieuw genereren.
+    # Structural choices are only applied at generation (the macro builds
+    # bodies or not and chooses sketch planes). They remain visible as
+    # documentation of that generation, but are greyed out in the editor so
+    # they do not look like live parameters. Change = regenerate.
     for naam in ("Aantal_Dwarsbalken_Boven", "Aantal_Dwarsbalken_Onder", "Richting_Dwarsbalken",
                  "Montage_Type", "Eindplaatjes_Aan", "Bovenblad_Aan", "Onderblad_Aan",
                  "Onderblad_Plaatsing"):
@@ -942,16 +942,33 @@ def _herkomst_vlak(body, rol):
     for o in body.Origin.OriginFeatures:
         if getattr(o, "Role", "") == rol:
             return o
-    # Fallback op naam (oudere bindings)
+    # Fallback by name (older bindings)
     for o in body.Origin.OriginFeatures:
         if o.Name.startswith(rol):
             return o
-    raise RuntimeError("Oorsprongsvlak {} niet gevonden in {}".format(rol, body.Name))
+    raise RuntimeError("Origin plane {} not found in {}".format(rol, body.Name))
+
+
+def _label_en(naam):
+    """English tree label for an internal (Dutch) object name; Name stays unchanged."""
+    s = naam
+    for oud, nieuw in (("Onderblad", "LowerBoard"), ("Bovenblad", "TopBoard"),
+                       ("Dwarsbalk", "Crossbeam"), ("Eindplaat", "EndPlate"),
+                       ("Stelvoet", "LevelingFoot"), ("Poot", "Leg"),
+                       ("Boven", "Upper"), ("Onder", "Lower"), ("Ligger", "Beam"),
+                       ("Voor", "Front"), ("Achter", "Back"), ("Links", "Left"),
+                       ("Rechts", "Right"), ("Moer", "Nut")):
+        s = s.replace(oud, nieuw)
+    for oud, nieuw in (("_VL", "_FL"), ("_VR", "_FR"), ("_AL", "_BL"), ("_AR", "_BR")):
+        if s.endswith(oud):
+            s = s[:-len(oud)] + nieuw
+    return s
 
 
 def _nieuwe_body(doc, container, naam):
     body = doc.addObject("PartDesign::Body", naam)
     container.addObject(body)
+    body.Label = _label_en(naam)
     return body
 
 
@@ -967,7 +984,7 @@ def _sketch(body, naam, rol):
 
 
 def _rechthoek(sk, breedte, hoogte, prefix):
-    """Gecentreerde, volledig geconstrainteerde rechthoek in de sketch."""
+    """Centred, fully constrained rectangle in the sketch."""
     x0, y0 = -breedte / 2.0, -hoogte / 2.0
     x1, y1 = breedte / 2.0, hoogte / 2.0
     pts = [App.Vector(x0, y0, 0), App.Vector(x1, y0, 0), App.Vector(x1, y1, 0), App.Vector(x0, y1, 0)]
@@ -981,9 +998,9 @@ def _rechthoek(sk, breedte, hoogte, prefix):
     sk.addConstraint(Sketcher.Constraint("Symmetric", geos[0], 1, geos[1], 2, -1, 1))
     cw = sk.addConstraint(Sketcher.Constraint("DistanceX", geos[0], 1, geos[0], 2, breedte))
     ch = sk.addConstraint(Sketcher.Constraint("DistanceY", geos[1], 1, geos[1], 2, hoogte))
-    sk.renameConstraint(cw, prefix + "_Breedte")
-    sk.renameConstraint(ch, prefix + "_Hoogte")
-    return prefix + "_Breedte", prefix + "_Hoogte"
+    sk.renameConstraint(cw, prefix + "_Width")
+    sk.renameConstraint(ch, prefix + "_Height")
+    return prefix + "_Width", prefix + "_Height"
 
 
 def _cirkel(sk, dia, naam, construction=False):
@@ -1011,12 +1028,12 @@ def _plaats(obj, pref, numeriek, x_expr, y_expr, z_expr, ex=0.0, ey=0.0, ez=0.0)
 def _maak_koker(doc, container, naam, rol, omgekeerd, maten, exprs):
     """Holle koker als Body: buiten+binnen rechthoek in één sketch, Pad (scherpe hoeken)."""
     body = _nieuwe_body(doc, container, naam)
-    sk = _sketch(body, "Profiel", rol)
+    sk = _sketch(body, "Profile", rol)
     b, h, wand, r = maten
-    nb, nh = _rechthoek(sk, b, h, "Buiten")
+    nb, nh = _rechthoek(sk, b, h, "Outer")
     _dim(sk, nb, exprs.get("breedte"))
     _dim(sk, nh, exprs.get("hoogte"))
-    ib, ih = _rechthoek(sk, max(0.5, b - 2 * wand), max(0.5, h - 2 * wand), "Binnen")
+    ib, ih = _rechthoek(sk, max(0.5, b - 2 * wand), max(0.5, h - 2 * wand), "Inner")
     if exprs.get("breedte") and exprs.get("wand"):
         _dim(sk, ib, "({}) - 2 * ({})".format(exprs["breedte"], exprs["wand"]))
     if exprs.get("hoogte") and exprs.get("wand"):
@@ -1027,19 +1044,19 @@ def _maak_koker(doc, container, naam, rol, omgekeerd, maten, exprs):
     if exprs.get("lengte"):
         pad.setExpression("Length", exprs["lengte"])
     pad.Reversed = bool(omgekeerd)
-    # Bewust geen PartDesign-Fillet: de edge-referenties daarvan bleken bij
-    # parameterwijzigingen ongeldig te worden en de recompute te blokkeren.
+    # Deliberately no PartDesign fillet: its edge references turned out to
+    # become invalid on parameter changes and block the recompute.
     doc.recompute()
     return body
 
 
 def _maak_eindplaat(doc, container, naam, pb, ph, plaat0, pref):
     body = _nieuwe_body(doc, container, naam)
-    sk = _sketch(body, "Profiel", "XY_Plane")
-    nb, nh = _rechthoek(sk, pb, ph, "Buiten")
+    sk = _sketch(body, "Profile", "XY_Plane")
+    nb, nh = _rechthoek(sk, pb, ph, "Outer")
     _dim(sk, nb, "{}.Poot_Breedte".format(pref))
     _dim(sk, nh, "{}.Poot_Hoogte".format(pref))
-    _dim(sk, _cirkel(sk, 10.2, "Kerngat_Dia"), "{}.Kerngat_Dia".format(pref))
+    _dim(sk, _cirkel(sk, 10.2, "TapDrill_Dia"), "{}.Kerngat_Dia".format(pref))
     pad = body.newObject("PartDesign::Pad", "Pad")
     pad.Profile = sk
     pad.Length = plaat0
@@ -1050,7 +1067,7 @@ def _maak_eindplaat(doc, container, naam, pb, ph, plaat0, pref):
 
 def _maak_moer(doc, container, naam, draad, pref):
     body = _nieuwe_body(doc, container, naam)
-    sk = _sketch(body, "Zeskant", "XY_Plane")
+    sk = _sketch(body, "Hexagon", "XY_Plane")
     sleutel, hoogte, kern = MOER_MATEN.get(draad, MOER_MATEN["M12"])
     straal = sleutel / math.sqrt(3.0)
     pts = [App.Vector(straal * math.cos(math.radians(30 + 60 * i)), straal * math.sin(math.radians(30 + 60 * i)), 0) for i in range(6)]
@@ -1062,12 +1079,12 @@ def _maak_moer(doc, container, naam, draad, pref):
     circ = sk.addGeometry(Part.Circle(App.Vector(0, 0, 0), App.Vector(0, 0, 1), straal), True)
     sk.addConstraint(Sketcher.Constraint("Coincident", circ, 3, -1, 1))
     cr = sk.addConstraint(Sketcher.Constraint("Radius", circ, straal))
-    sk.renameConstraint(cr, "Straal")
-    _dim(sk, "Straal", "({}.Moer_Sleutel) / sqrt(3)".format(pref))
+    sk.renameConstraint(cr, "Circumradius")
+    _dim(sk, "Circumradius", "({}.Moer_Sleutel) / sqrt(3)".format(pref))
     for i in range(6):
         sk.addConstraint(Sketcher.Constraint("PointOnObject", geos[i], 1, circ))
     sk.addConstraint(Sketcher.Constraint("PointOnObject", geos[1], 1, -2))
-    _dim(sk, _cirkel(sk, kern, "Kerngat_Dia"), "{}.Kerngat_Dia".format(pref))
+    _dim(sk, _cirkel(sk, kern, "TapDrill_Dia"), "{}.Kerngat_Dia".format(pref))
     pad = body.newObject("PartDesign::Pad", "Pad")
     pad.Profile = sk
     pad.Length = hoogte
@@ -1079,21 +1096,21 @@ def _maak_moer(doc, container, naam, draad, pref):
 def _maak_stelvoet_body(doc, container, naam, draad, voet_h, pref):
     body = _nieuwe_body(doc, container, naam)
     draad_dia = {"M8": 8.0, "M10": 10.0, "M12": 12.0}.get(draad, 12.0)
-    # Schotel
-    sk = _sketch(body, "Schotel", "XY_Plane")
-    _cirkel(sk, 50.0, "Schotel_Dia")
+    # Foot pad
+    sk = _sketch(body, "FootPad", "XY_Plane")
+    _cirkel(sk, 50.0, "Foot_Dia")
     sk.AttachmentOffset = App.Placement(App.Vector(0, 0, -voet_h), App.Rotation())
     sk.setExpression("AttachmentOffset.Base.z", "-{}.Hoogte_Caster_Of_Voet".format(pref))
-    pad = body.newObject("PartDesign::Pad", "Schotel_Pad")
+    pad = body.newObject("PartDesign::Pad", "Pad_Foot")
     pad.Profile = sk
     pad.Length = 12.0
     doc.recompute()
-    # Draadstang
-    sk2 = _sketch(body, "Draadstang", "XY_Plane")
-    _dim(sk2, _cirkel(sk2, draad_dia, "Draad_Dia"), "{}.Draad_Dia".format(pref))
+    # Threaded rod
+    sk2 = _sketch(body, "ThreadRod", "XY_Plane")
+    _dim(sk2, _cirkel(sk2, draad_dia, "Thread_Dia"), "{}.Draad_Dia".format(pref))
     sk2.AttachmentOffset = App.Placement(App.Vector(0, 0, -voet_h + 10.0), App.Rotation())
     sk2.setExpression("AttachmentOffset.Base.z", "-{}.Hoogte_Caster_Of_Voet + 10 mm".format(pref))
-    pad2 = body.newObject("PartDesign::Pad", "Stang_Pad")
+    pad2 = body.newObject("PartDesign::Pad", "Pad_Rod")
     pad2.Profile = sk2
     pad2.Length = voet_h + 15.0
     pad2.setExpression("Length", "{}.Hoogte_Caster_Of_Voet + 15 mm".format(pref))
@@ -1119,7 +1136,7 @@ def _kleur_object(obj, groep):
         elif hasattr(view, "DiffuseColor"):
             view.DiffuseColor = diffuus
     except Exception as exc:
-        App.Console.PrintError("VoronTafel weergave {}: {}\n".format(obj.Name, exc))
+        App.Console.PrintError("VoronTafel appearance {}: {}\n".format(obj.Name, exc))
 
 
 class VoronTafelSamenvatting:
@@ -1127,15 +1144,15 @@ class VoronTafelSamenvatting:
 
     def __init__(self, obj, staal_delen, parameters):
         obj.Proxy = self
-        obj.addProperty("App::PropertyLinkList", "Staallijst", "Samenvatting", "Stalen bodies voor gewicht en BOM")
+        obj.addProperty("App::PropertyLinkList", "Staallijst", "Summary", "Steel bodies for weight and BOM")
         obj.Staallijst = list(staal_delen)
-        obj.addProperty("App::PropertyLength", "Totale_Werkhoogte", "Samenvatting", "Totale hoogte incl. wielen/voeten en bovenblad (mm)")
+        obj.addProperty("App::PropertyLength", "Totale_Werkhoogte", "Summary", "Total height incl. wheels/feet and top board (mm)")
         obj.setEditorMode("Totale_Werkhoogte", 1)
-        obj.addProperty("App::PropertyFloat", "Geschat_Staalgewicht_kg", "Samenvatting", "Geschat gewicht van het stalen frame + eindplaatjes (kg)")
+        obj.addProperty("App::PropertyFloat", "Geschat_Staalgewicht_kg", "Summary", "Estimated weight of the steel frame + end plates (kg)")
         obj.setEditorMode("Geschat_Staalgewicht_kg", 1)
-        obj.addProperty("App::PropertyStringList", "Stuklijst", "Samenvatting", "BOM-regels: onderdeel|profiel|aantal|lengte (mm)")
+        obj.addProperty("App::PropertyStringList", "Stuklijst", "Summary", "BOM rows: part|profile|quantity|length (mm)")
         obj.setEditorMode("Stuklijst", 1)
-        obj.addProperty("App::PropertyLength", "Controle_Som", "Samenvatting", "Som van parameters; zorgt dat deze controller meerekent bij wijzigingen")
+        obj.addProperty("App::PropertyLength", "Controle_Som", "Summary", "Sum of parameters; makes this controller recompute on changes")
         pref = parameters.Name
         obj.setExpression("Controle_Som",
                           "{0}.Lengte_X + {0}.Diepte_Y + {0}.Hoogte_Z + {0}.Hoogte_Onderframe "
@@ -1157,10 +1174,10 @@ class VoronTafelSamenvatting:
         pb, ph, _, _ = _rechtop(str(p.Profiel_Poten))
         ld, lh, _, _ = _rechtop(str(p.Profiel_Liggers))
         dd, dh, _, _ = _rechtop(str(p.Profiel_Dwarsbalken))
-        # Structurele keuzes (aantallen, richting, montage, aan/uit) zijn
-        # greyed-out in de VarSet en worden alleen bij genereren toegepast.
-        # Leid ze daarom af van de werkelijk aanwezige objecten, zodat de
-        # stuklijst altijd met de geometrie overeenkomt.
+        # Structural choices (counts, direction, mounting, on/off) are
+        # greyed out in the VarSet and are only applied at generation.
+        # Derive them from the objects actually present, so the
+        # parts list always matches the geometry.
         try:
             ouder = obj.getParent()
         except Exception:
@@ -1189,20 +1206,20 @@ class VoronTafelSamenvatting:
         voet_h = float(p.Hoogte_Caster_Of_Voet)
         boven_dikte = float(p.Bovenblad_Dikte) if _aanwezig("Bovenblad") else 0.0
 
-        stuklijst = [("Poot", str(p.Profiel_Poten), 4, Hz)]
-        for laag_naam, prefix in (("Bovenframe", "Dwarsbalk_Boven_"), ("Onderframe", "Dwarsbalk_Onder_")):
-            stuklijst.append(("{} voor + achter (rechtop)".format(laag_naam), str(p.Profiel_Liggers), 2, Lx - 2 * pb))
-            stuklijst.append(("{} links + rechts (rechtop)".format(laag_naam), str(p.Profiel_Liggers), 2, Ly - 2 * ph))
+        stuklijst = [("Leg", str(p.Profiel_Poten), 4, Hz)]
+        for laag_naam, prefix in (("Upper frame", "Dwarsbalk_Boven_"), ("Lower frame", "Dwarsbalk_Onder_")):
+            stuklijst.append(("{} front + back (upright)".format(laag_naam), str(p.Profiel_Liggers), 2, Lx - 2 * pb))
+            stuklijst.append(("{} left + right (upright)".format(laag_naam), str(p.Profiel_Liggers), 2, Ly - 2 * ph))
             dwars = [o for o in doc.Objects if o.Name.startswith(prefix) and o.TypeId == "PartDesign::Body" and _in_container(o)]
             if dwars:
                 bb = dwars[0].Shape.BoundBox
                 if bb.YLength > bb.XLength:
-                    stuklijst.append(("{} dwarsbalk Y (rechtop)".format(laag_naam), str(p.Profiel_Dwarsbalken), len(dwars), Ly - 2 * ld))
+                    stuklijst.append(("{} crossbeam Y (upright)".format(laag_naam), str(p.Profiel_Dwarsbalken), len(dwars), Ly - 2 * ld))
                 else:
-                    stuklijst.append(("{} dwarsbalk X (rechtop)".format(laag_naam), str(p.Profiel_Dwarsbalken), len(dwars), Lx - 2 * ld))
+                    stuklijst.append(("{} crossbeam X (upright)".format(laag_naam), str(p.Profiel_Dwarsbalken), len(dwars), Lx - 2 * ld))
         if plaat_aanwezig and plaat_dikte > 0:
-            stuklijst.append(("Eindplaat {}x{}x{} ({})".format(int(pb), int(ph), int(plaat_dikte), draad), "Plaatstaal", 4, plaat_dikte))
-            stuklijst.append(("Zeskantmoer {} (gelast op eindplaat)".format(draad), "Staal", 4, MOER_MATEN[draad][1]))
+            stuklijst.append(("End plate {}x{}x{} ({})".format(int(pb), int(ph), int(plaat_dikte), draad), "Plate steel", 4, plaat_dikte))
+            stuklijst.append(("Hex nut {} (welded on end plate)".format(draad), "Steel", 4, MOER_MATEN[draad][1]))
 
         gd_hoogte = 0.0
         caster_obj = _eerste("Caster_")
@@ -1211,7 +1228,7 @@ class VoronTafelSamenvatting:
             stuklijst.append(("GD-40-S leveling caster", "STEP GD-40-S", 4, gd_hoogte))
             extra_voet = gd_hoogte
         elif _aanwezig("Stelvoet_"):
-            stuklijst.append(("Stelvoet", draad, 4, voet_h))
+            stuklijst.append(("Leveling foot", draad, 4, voet_h))
             extra_voet = voet_h
         else:
             extra_voet = 0.0
@@ -1229,10 +1246,10 @@ class VoronTafelSamenvatting:
         obj.Geschat_Staalgewicht_kg = round(staal_gewicht_kg, 2)
         obj.Stuklijst = ["{}|{}|{}|{:.1f}".format(n, pr, a, l) for n, pr, a, l in stuklijst]
 
-        App.Console.PrintMessage("\n=== STUKLIJST VORON STALEN TAFEL ===\n")
+        App.Console.PrintMessage("\n=== PARTS LIST VORON STEEL TABLE ===\n")
         for onderdeel, prof, aantal, lengte_mm in stuklijst:
             App.Console.PrintMessage("- {}: {}x {} @ {:.1f} mm\n".format(onderdeel, aantal, prof, lengte_mm))
-        App.Console.PrintMessage("Geschat staalgewicht (incl. eindplaatjes): {:.2f} kg | Totale werkhoogte: {:.1f} mm\n".format(staal_gewicht_kg, float(obj.Totale_Werkhoogte)))
+        App.Console.PrintMessage("Estimated steel weight (incl. end plates): {:.2f} kg | Total working height: {:.1f} mm\n".format(staal_gewicht_kg, float(obj.Totale_Werkhoogte)))
 
     def onChanged(self, obj, prop):
         if not App.GuiUp or prop != "Stuklijst":
@@ -1266,7 +1283,7 @@ def _bouw_tree(doc, container, params):
         ("AR", Lx - pb / 2.0, Ly - ph / 2.0, "{}.Lengte_X - {}.Poot_Breedte / 2".format(P, P), "{}.Diepte_Y - {}.Poot_Hoogte / 2".format(P, P), EXPLODE_XY, EXPLODE_XY),
     ]
 
-    # 1. Poten (XY-sketch, Pad omhoog)
+    # 1. Legs (XY sketch, Pad upward)
     for suffix, px, py, ex_expr, ey_expr, ex_off, ey_off in hoeken:
         body = _maak_koker(doc, container, "Poot_" + suffix, "XY_Plane", False,
                            (pb, ph, pwand, pr),
@@ -1277,7 +1294,7 @@ def _bouw_tree(doc, container, params):
         staal.append(body); kleuren.append((body, "staal"))
 
     def bouw_laag(voorvoegsel, z_hart, z_expr, ez, n_dwars):
-        # Voor/achter liggers langs X (YZ-sketch, Pad +X)
+        # Front/back beams along X (YZ sketch, Pad +X)
         for suffix, y_hart, y_expr, ey_off in (
                 ("Voor", ld / 2.0, "{}.Ligger_Dikte / 2".format(P), -EXPLODE_FRAME_XY),
                 ("Achter", Ly - ld / 2.0, "{}.Diepte_Y - {}.Ligger_Dikte / 2".format(P, P), EXPLODE_FRAME_XY)):
@@ -1288,7 +1305,7 @@ def _bouw_tree(doc, container, params):
                                 "lengte0": Lx - 2 * pb, "lengte": "{}.Lengte_X - 2 * {}.Poot_Breedte".format(P, P)})
             _plaats(body, P, (pb, y_hart, z_hart), "{}.Poot_Breedte".format(P), y_expr, z_expr, 0.0, ey_off, ez)
             staal.append(body); kleuren.append((body, "staal"))
-        # Links/rechts liggers langs Y (XZ-sketch, Pad omgekeerd = +Y)
+        # Left/right beams along Y (XZ sketch, Pad reversed = +Y)
         for suffix, x_hart, x_expr, ex_off in (
                 ("Links", ld / 2.0, "{}.Ligger_Dikte / 2".format(P), -EXPLODE_FRAME_XY),
                 ("Rechts", Lx - ld / 2.0, "{}.Lengte_X - {}.Ligger_Dikte / 2".format(P, P), EXPLODE_FRAME_XY)):
@@ -1299,7 +1316,7 @@ def _bouw_tree(doc, container, params):
                                 "lengte0": Ly - 2 * ph, "lengte": "{}.Diepte_Y - 2 * {}.Poot_Hoogte".format(P, P)})
             _plaats(body, P, (x_hart, ph, z_hart), x_expr, "{}.Poot_Hoogte".format(P), z_expr, ex_off, 0.0, ez)
             staal.append(body); kleuren.append((body, "staal"))
-        # Dwarsbalken
+        # Crossbeams
         n = max(0, int(n_dwars))
         for i in range(1, n + 1):
             dwars_off = (i - (n + 1) / 2.0) * EXPLODE_DWARS_STAP
@@ -1330,7 +1347,7 @@ def _bouw_tree(doc, container, params):
     bouw_laag("Onder", onder_z + lh / 2.0, "{}.Hoogte_Onderframe + {}.Ligger_Hoogte / 2".format(P, P),
               EXPLODE_Z["onderframe"], int(params.Aantal_Dwarsbalken_Onder))
 
-    # 2. Eindplaten + gelaste moeren
+    # 2. End plates + welded nuts
     z_montage_expr = "-{}.Eindplaat_Dikte".format(P) if params.Eindplaatjes_Aan else "0 mm"
     if params.Eindplaatjes_Aan and plaat_dikte > 0:
         for suffix, px, py, ex_expr, ey_expr, _x, _y in hoeken:
@@ -1341,13 +1358,14 @@ def _bouw_tree(doc, container, params):
             _plaats(moer, P, (px, py, 0.0), ex_expr, ey_expr, "0 mm", 0.0, 0.0, EXPLODE_Z["eindplaat"])
             staal.append(moer); kleuren.append((moer, "staal"))
 
-    # 3. Montage onder de poten
+    # 3. Mounting under the legs
     montage = str(params.Montage_Type)
     if montage == "Leveling_Casters_GD":
         gd_caster = _laad_gd_caster()
         for suffix, px, py, ex_expr, ey_expr, _x, _y in hoeken:
             c = doc.addObject("Part::Feature", "Caster_" + suffix)
             container.addObject(c)
+            c.Label = _label_en("Caster_" + suffix)
             c.Shape = gd_caster.copy()
             _plaats(c, P, (px, py, -plaat_dikte), ex_expr, ey_expr, z_montage_expr, 0.0, 0.0, EXPLODE_Z["montage"])
             kleuren.append((c, "hardware"))
@@ -1357,13 +1375,13 @@ def _bouw_tree(doc, container, params):
             _plaats(sv, P, (px, py, -plaat_dikte), ex_expr, ey_expr, z_montage_expr, 0.0, 0.0, EXPLODE_Z["montage"])
             kleuren.append((sv, "hardware"))
 
-    # 4. Houten bladen
+    # 4. Wooden boards
     if params.Bovenblad_Aan:
         boven_dikte = float(params.Bovenblad_Dikte)
         oversteek = float(params.Bovenblad_Oversteek)
         body = _nieuwe_body(doc, container, "Bovenblad")
-        sk = _sketch(body, "Contour", "XY_Plane")
-        nb, nh = _rechthoek(sk, Lx + 2 * oversteek, Ly + 2 * oversteek, "Buiten")
+        sk = _sketch(body, "Outline", "XY_Plane")
+        nb, nh = _rechthoek(sk, Lx + 2 * oversteek, Ly + 2 * oversteek, "Outer")
         _dim(sk, nb, "{}.Lengte_X + 2 * {}.Bovenblad_Oversteek".format(P, P))
         _dim(sk, nh, "{}.Diepte_Y + 2 * {}.Bovenblad_Oversteek".format(P, P))
         pad = body.newObject("PartDesign::Pad", "Pad")
@@ -1377,7 +1395,7 @@ def _bouw_tree(doc, container, params):
     if params.Onderblad_Aan:
         onder_dikte = float(params.Onderblad_Dikte)
         body = _nieuwe_body(doc, container, "Onderblad")
-        sk = _sketch(body, "Contour", "XY_Plane")
+        sk = _sketch(body, "Outline", "XY_Plane")
         if str(params.Onderblad_Plaatsing) == "Bovenop_Onderframe":
             pts_xy = [(pb, 0), (Lx - pb, 0), (Lx - pb, ph), (Lx, ph), (Lx, Ly - ph), (Lx - pb, Ly - ph),
                       (Lx - pb, Ly), (pb, Ly), (pb, Ly - ph), (0, Ly - ph), (0, ph), (pb, ph)]
@@ -1398,24 +1416,24 @@ def _bouw_tree(doc, container, params):
             ex_ph = "{}.Poot_Hoogte".format(P)
             ex_lx_pb = "{}.Lengte_X - {}.Poot_Breedte".format(P, P)
             ex_ly_ph = "{}.Diepte_Y - {}.Poot_Hoogte".format(P, P)
-            dim_x(geos[0], 1, pb, "X_PootB", ex_pb)
-            dim_x(geos[1], 1, Lx - pb, "X_RechtsBinnen", ex_lx_pb)
-            dim_x(geos[3], 1, Lx, "X_Totaal", "{}.Lengte_X".format(P))
+            dim_x(geos[0], 1, pb, "X_LegW", ex_pb)
+            dim_x(geos[1], 1, Lx - pb, "X_RightInner", ex_lx_pb)
+            dim_x(geos[3], 1, Lx, "X_Total", "{}.Lengte_X".format(P))
             sk.addConstraint(Sketcher.Constraint("PointOnObject", geos[9], 2, -2))
-            dim_y(geos[2], 2, ph, "Y_PootH", ex_ph)
-            dim_y(geos[4], 2, Ly - ph, "Y_BovenBinnen", ex_ly_ph)
-            dim_y(geos[6], 2, Ly, "Y_Totaal", "{}.Diepte_Y".format(P))
-            dim_x(geos[5], 1, Lx - pb, "X_RechtsBinnen2", ex_lx_pb)
-            dim_x(geos[7], 1, pb, "X_PootB2", ex_pb)
-            dim_y(geos[8], 1, Ly - ph, "Y_BovenBinnen2", ex_ly_ph)
-            dim_y(geos[10], 1, ph, "Y_PootH2", ex_ph)
+            dim_y(geos[2], 2, ph, "Y_LegH", ex_ph)
+            dim_y(geos[4], 2, Ly - ph, "Y_TopInner", ex_ly_ph)
+            dim_y(geos[6], 2, Ly, "Y_Total", "{}.Diepte_Y".format(P))
+            dim_x(geos[5], 1, Lx - pb, "X_RightInner2", ex_lx_pb)
+            dim_x(geos[7], 1, pb, "X_LegW2", ex_pb)
+            dim_y(geos[8], 1, Ly - ph, "Y_TopInner2", ex_ly_ph)
+            dim_y(geos[10], 1, ph, "Y_LegH2", ex_ph)
             sk.addConstraint(Sketcher.Constraint("PointOnObject", geos[0], 1, -1))
             z_ob = onder_z + lh
             z_expr = "{}.Hoogte_Onderframe + {}.Ligger_Hoogte".format(P, P)
             plaats_num = (0.0, 0.0, z_ob)
             plaats_exprs = ("0 mm", "0 mm", z_expr)
         else:
-            nb, nh = _rechthoek(sk, Lx - 2 * ld, Ly - 2 * ld, "Buiten")
+            nb, nh = _rechthoek(sk, Lx - 2 * ld, Ly - 2 * ld, "Outer")
             _dim(sk, nb, "{}.Lengte_X - 2 * {}.Ligger_Dikte".format(P, P))
             _dim(sk, nh, "{}.Diepte_Y - 2 * {}.Ligger_Dikte".format(P, P))
             z_ob = onder_z + lh - onder_dikte
@@ -1442,13 +1460,16 @@ def run_macro():
     doc = App.ActiveDocument
     if doc is None:
         doc = App.newDocument("Voron_Stalen_Tafel")
+        doc.Label = "Voron Steel Table"
 
     container = doc.addObject("App::Part", "Voron_Stalen_Tafel")
+    container.Label = "Voron_Steel_Table"
     parameters = _maak_parameters(doc, container, config)
     staal_delen, kleuren = _bouw_tree(doc, container, parameters)
 
     samenvatting = doc.addObject("Part::FeaturePython", "Samenvatting")
     container.addObject(samenvatting)
+    samenvatting.Label = "Summary"
     VoronTafelSamenvatting(samenvatting, staal_delen, parameters)
 
     doc.recompute()
