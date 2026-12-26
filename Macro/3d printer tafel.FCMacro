@@ -1854,8 +1854,10 @@ def _maak_tekening(doc, container, params):
         snapshot = doc.addObject("Part::Feature", "ExplodedSnapshot")
         snapshot.Label = "Exploded snapshot (drawing source)"
         snapshot.Shape = snapshot_shape
-        if App.GuiUp and snapshot.ViewObject is not None:
-            snapshot.ViewObject.Visibility = False
+        # NOTE: do not hide the snapshot yet. In the GUI, TechDraw derives no
+        # view geometry from a hidden source object, and adding cosmetic
+        # lines then fails with "has no geometry yet". It is hidden at the
+        # end of this function, after lines/balloons are created.
 
         page = doc.addObject("TechDraw::DrawPage", "ExplodedDrawing")
         page.Label = "Exploded view"
@@ -1874,6 +1876,11 @@ def _maak_tekening(doc, container, params):
         view.X = 205.0
         view.Y = 150.0
         doc.recompute()
+        # Force the view geometry in the GUI as well (recompute can be deferred there)
+        try:
+            view.recompute()
+        except Exception:
+            pass
 
         transform = _view_transform(view, snapshot_shape)
         # Batch the additions below: without this, every cosmetic/balloon
@@ -1921,6 +1928,8 @@ def _maak_tekening(doc, container, params):
         except Exception:
             pass
         doc.recompute()
+        if App.GuiUp and snapshot.ViewObject is not None:
+            snapshot.ViewObject.Visibility = False
     except Exception as exc:
         App.Console.PrintError("VoronTafel drawing: {}\n".format(exc))
         try:
