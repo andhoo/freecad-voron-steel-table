@@ -1422,7 +1422,7 @@ class VoronTafelSamenvatting:
         voet_h = float(p.Height_Caster_Or_Foot)
         boven_dikte = float(p.TopBoard_Thickness) if _aanwezig("Bovenblad") else 0.0
 
-        stuklijst = [("Leg", str(p.Profile_Legs), 4, Hz)]
+        stuklijst = [("Leg", str(p.Profile_Legs), 4, Hz - top_plaat_dikte)]
         for laag_naam, prefix in (("Upper frame", "Dwarsbalk_Boven_"), ("Lower frame", "Dwarsbalk_Onder_")):
             stuklijst.append(("{} front + back (upright)".format(laag_naam), str(p.Profile_Beams), 2, Lx - 2 * pb))
             stuklijst.append(("{} left + right (upright)".format(laag_naam), str(p.Profile_Beams), 2, Ly - 2 * ph))
@@ -1509,13 +1509,16 @@ def _bouw_tree(doc, container, params):
         ("AR", Lx - pb / 2.0, Ly - ph / 2.0, "{}.Length_X - {}.Leg_Width / 2".format(P, P), "{}.Depth_Y - {}.Leg_Height / 2".format(P, P), EXPLODE_XY, EXPLODE_XY),
     ]
 
-    # 1. Legs (XY sketch, Pad upward)
+    # 1. Legs (XY sketch, Pad upward). With a top board, legs are shortened by the
+    # top-plate thickness so the plate can sit on the leg flush with the beam tops.
+    poot_lengte_expr = "{}.Height_Z - {}.EndPlate_Thickness".format(P, P) if params.TopBoard_On else "{}.Height_Z".format(P)
+    poot_lengte = Hz - (float(params.EndPlate_Thickness) if params.TopBoard_On else 0.0)
     for suffix, px, py, ex_expr, ey_expr, ex_off, ey_off in hoeken:
         body = _maak_koker(doc, container, "Poot_" + suffix, "XY_Plane", False,
                            (pb, ph, pwand, pr),
                            {"breedte": "{}.Leg_Width".format(P), "hoogte": "{}.Leg_Height".format(P),
                             "wand": "{}.Leg_Wall".format(P), "radius": "{}.Leg_Radius".format(P),
-                            "lengte0": Hz, "lengte": "{}.Height_Z".format(P)})
+                            "lengte0": poot_lengte, "lengte": poot_lengte_expr})
         _plaats(body, P, (px, py, 0.0), ex_expr, ey_expr, "0 mm", ex_off, ey_off, 0.0)
         staal.append(body); kleuren.append((body, "staal"))
 
