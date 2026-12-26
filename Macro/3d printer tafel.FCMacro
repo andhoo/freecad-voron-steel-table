@@ -57,6 +57,10 @@ EXPLODE_Z = {
     "onderblad": -60.0,
     "eindplaat": -260.0,
     "montage": -420.0,
+    "topplate": 240.0,
+    "washer": 410.0,
+    "screw": 520.0,
+    "covercap": 700.0,
 }
 EXPLODE_XY = 100.0
 EXPLODE_FRAME_XY = 160.0
@@ -65,6 +69,7 @@ MATERIAAL_WEERGAVE = {
     "staal": ((0.62, 0.66, 0.70, 1.0), (0.35, 0.37, 0.40, 1.0), 65.0),
     "hardware": ((0.20, 0.22, 0.25, 1.0), (0.16, 0.17, 0.18, 1.0), 35.0),
     "hout": ((0.62, 0.42, 0.24, 1.0), (0.10, 0.08, 0.06, 1.0), 8.0),
+    "plastic": ((0.16, 0.16, 0.17, 1.0), (0.08, 0.08, 0.08, 1.0), 10.0),
 }
 
 
@@ -928,6 +933,16 @@ def _maak_parameters(doc, container, cfg):
     afgeleid("Nut_Height", "4_Wheels_And_Supports", "Thread_Size", [MOER_MATEN[k][1] for k in SCHROEFDRAAD_OPTIES])
     afgeleid("TapDrill_Dia", "4_Wheels_And_Supports", "Thread_Size", [MOER_MATEN[k][2] for k in SCHROEFDRAAD_OPTIES])
     afgeleid("Thread_Dia", "4_Wheels_And_Supports", "Thread_Size", [{"M8": 8.0, "M10": 10.0, "M12": 12.0}[k] for k in SCHROEFDRAAD_OPTIES])
+    # ISO 4762 socket head dimensions and the counterbore/cover-cap derived from them.
+    # Cap shape follows the common Misumi MTCS counterbore cover cap (no manufacturer STEP redistributed).
+    afgeleid("ScrewHead_Dia", "4_Wheels_And_Supports", "Thread_Size", [13.0, 16.0, 18.0])
+    afgeleid("ScrewHead_Height", "4_Wheels_And_Supports", "Thread_Size", [8.0, 10.0, 12.0])
+    afgeleid("Socket_Dia", "4_Wheels_And_Supports", "Thread_Size", [6.0, 8.0, 10.0])
+    afgeleid("Counterbore_Dia", "4_Wheels_And_Supports", "Thread_Size", [18.0, 21.0, 23.0])
+    afgeleid("Cap_Dia", "4_Wheels_And_Supports", "Thread_Size", [17.6, 20.6, 22.6])
+    p.addProperty("App::PropertyLength", "Counterbore_Depth", "4_Wheels_And_Supports", "Derived: washer 2 mm + screw head height + 6 mm cover-cap space")
+    p.setExpression("Counterbore_Depth", "2 mm + ScrewHead_Height + 6 mm")
+    p.setEditorMode("Counterbore_Depth", 1)
 
     p.addProperty("App::PropertyFloat", "Explode", "7_Display", "0 = assembled, 1 = fully exploded")
     p.Explode = 1.0 if cfg.get("Weergave", "Samengevoegd") == "Explode" else 0.0
@@ -959,7 +974,9 @@ def _herkomst_vlak(body, rol):
 def _label_en(naam):
     """English tree label for an internal (Dutch) object name; Name stays unchanged."""
     s = naam
-    for oud, nieuw in (("Onderblad", "LowerBoard"), ("Bovenblad", "TopBoard"),
+    for oud, nieuw in (("Afdekdop", "CoverCap"), ("Inbusbout", "SocketScrew"),
+                       ("Sluitring", "Washer"),
+                       ("Onderblad", "LowerBoard"), ("Bovenblad", "TopBoard"),
                        ("Dwarsbalk", "Crossbeam"), ("Eindplaat", "EndPlate"),
                        ("Stelvoet", "LevelingFoot"), ("Poot", "Leg"),
                        ("Boven", "Upper"), ("Onder", "Lower"), ("Ligger", "Beam"),
@@ -1125,6 +1142,109 @@ def _maak_stelvoet_body(doc, container, naam, draad, voet_h, pref):
     return body
 
 
+def _maak_sluitring(doc, container, naam, draad, pref):
+    """Flat washer ring under the socket screw head (protects the wood)."""
+    body = _nieuwe_body(doc, container, naam)
+    kop_dia = {"M8": 13.0, "M10": 16.0, "M12": 18.0}.get(draad, 18.0)
+    draad_dia = {"M8": 8.0, "M10": 10.0, "M12": 12.0}.get(draad, 12.0)
+    sk = _sketch(body, "Ring", "XY_Plane")
+    _dim(sk, _cirkel(sk, kop_dia + 4.0, "Outer_Dia"), "{}.ScrewHead_Dia + 4 mm".format(pref))
+    _dim(sk, _cirkel(sk, draad_dia, "Inner_Dia"), "{}.Thread_Dia".format(pref))
+    pad = body.newObject("PartDesign::Pad", "Pad")
+    pad.Profile = sk
+    pad.Length = 2.0
+    doc.recompute()
+    return body
+
+
+def _maak_inbusbout(doc, container, naam, draad, pref, schacht_len):
+    """ISO 4762 socket head cap screw: shaft + cylindrical head + hex socket pocket.
+    Body origin is at the underside of the head (on top of the washer)."""
+    body = _nieuwe_body(doc, container, naam)
+    kop_dia = {"M8": 13.0, "M10": 16.0, "M12": 18.0}.get(draad, 18.0)
+    kop_h = {"M8": 8.0, "M10": 10.0, "M12": 12.0}.get(draad, 12.0)
+    draad_dia = {"M8": 8.0, "M10": 10.0, "M12": 12.0}.get(draad, 12.0)
+    socket_dia = {"M8": 6.0, "M10": 8.0, "M12": 10.0}.get(draad, 10.0)
+    schacht_expr = "({0}.EndPlate_Thickness + {0}.TopBoard_Thickness - {0}.Counterbore_Depth + 2 mm + {0}.Nut_Height / 2)".format(pref)
+    # Shaft (pad upward from the tip plane to the underside of the head)
+    sk = _sketch(body, "Shaft", "XY_Plane")
+    _dim(sk, _cirkel(sk, draad_dia, "Thread_Dia"), "{}.Thread_Dia".format(pref))
+    sk.AttachmentOffset = App.Placement(App.Vector(0, 0, -schacht_len), App.Rotation())
+    sk.setExpression("AttachmentOffset.Base.z", "-" + schacht_expr)
+    pad = body.newObject("PartDesign::Pad", "Pad_Shaft")
+    pad.Profile = sk
+    pad.Length = schacht_len
+    pad.setExpression("Length", schacht_expr)
+    doc.recompute()
+    # Cylindrical head
+    sk2 = _sketch(body, "Head", "XY_Plane")
+    _dim(sk2, _cirkel(sk2, kop_dia, "Head_Dia"), "{}.ScrewHead_Dia".format(pref))
+    pad2 = body.newObject("PartDesign::Pad", "Pad_Head")
+    pad2.Profile = sk2
+    pad2.Length = kop_h
+    pad2.setExpression("Length", "{}.ScrewHead_Height".format(pref))
+    doc.recompute()
+    # Hexagon socket pocket in the head top
+    sk3 = _sketch(body, "Socket", "XY_Plane")
+    straal = socket_dia / math.sqrt(3.0)
+    pts = [App.Vector(straal * math.cos(math.radians(30 + 60 * i)), straal * math.sin(math.radians(30 + 60 * i)), 0) for i in range(6)]
+    geos = [sk3.addGeometry(Part.LineSegment(pts[i], pts[(i + 1) % 6]), False) for i in range(6)]
+    for i in range(6):
+        sk3.addConstraint(Sketcher.Constraint("Coincident", geos[i], 2, geos[(i + 1) % 6], 1))
+    for i in range(1, 6):
+        sk3.addConstraint(Sketcher.Constraint("Equal", geos[0], geos[i]))
+    circ = sk3.addGeometry(Part.Circle(App.Vector(0, 0, 0), App.Vector(0, 0, 1), straal), True)
+    sk3.addConstraint(Sketcher.Constraint("Coincident", circ, 3, -1, 1))
+    cr = sk3.addConstraint(Sketcher.Constraint("Radius", circ, straal))
+    sk3.renameConstraint(cr, "Circumradius")
+    _dim(sk3, "Circumradius", "({}.Socket_Dia) / sqrt(3)".format(pref))
+    for i in range(6):
+        sk3.addConstraint(Sketcher.Constraint("PointOnObject", geos[i], 1, circ))
+    sk3.addConstraint(Sketcher.Constraint("PointOnObject", geos[1], 1, -2))
+    sk3.AttachmentOffset = App.Placement(App.Vector(0, 0, kop_h), App.Rotation())
+    sk3.setExpression("AttachmentOffset.Base.z", "{}.ScrewHead_Height".format(pref))
+    pocket = body.newObject("PartDesign::Pocket", "Socket_Pocket")
+    pocket.Profile = sk3
+    pocket.Length = kop_h * 0.6
+    pocket.setExpression("Length", "{}.ScrewHead_Height * 0.6".format(pref))
+    doc.recompute()
+    return body
+
+
+def _maak_afdekdop(doc, container, naam, draad, pref):
+    """Plastic counterbore cover cap (Misumi MTCS style): top disc, neck stem and barb lip.
+    Body origin is at the top face centre; the cap extends downwards."""
+    body = _nieuwe_body(doc, container, naam)
+    cap_dia = {"M8": 17.6, "M10": 20.6, "M12": 22.6}.get(draad, 22.6)
+    # Top disc
+    sk = _sketch(body, "Disc", "XY_Plane")
+    _dim(sk, _cirkel(sk, cap_dia, "Cap_Dia"), "{}.Cap_Dia".format(pref))
+    pad = body.newObject("PartDesign::Pad", "Pad_Disc")
+    pad.Profile = sk
+    pad.Length = 2.5
+    pad.Reversed = True
+    doc.recompute()
+    # Neck stem
+    sk2 = _sketch(body, "Stem", "XY_Plane")
+    _dim(sk2, _cirkel(sk2, cap_dia - 6.0, "Stem_Dia"), "{}.Cap_Dia - 6 mm".format(pref))
+    sk2.AttachmentOffset = App.Placement(App.Vector(0, 0, -2.5), App.Rotation())
+    pad2 = body.newObject("PartDesign::Pad", "Pad_Stem")
+    pad2.Profile = sk2
+    pad2.Length = 2.0
+    pad2.Reversed = True
+    doc.recompute()
+    # Barb lip (snap-fit ring near the stem foot)
+    sk3 = _sketch(body, "Barb", "XY_Plane")
+    _dim(sk3, _cirkel(sk3, cap_dia - 0.4, "Barb_Dia"), "{}.Cap_Dia - 0.4 mm".format(pref))
+    sk3.AttachmentOffset = App.Placement(App.Vector(0, 0, -4.5), App.Rotation())
+    pad3 = body.newObject("PartDesign::Pad", "Pad_Barb")
+    pad3.Profile = sk3
+    pad3.Length = 1.0
+    pad3.Reversed = True
+    doc.recompute()
+    return body
+
+
 def _kleur_object(obj, groep):
     if not App.GuiUp or getattr(obj, "ViewObject", None) is None:
         return
@@ -1209,6 +1329,8 @@ class VoronTafelSamenvatting:
 
         plaat_aanwezig = _aanwezig("Eindplaat_")
         plaat_dikte = float(p.EndPlate_Thickness) if plaat_aanwezig else 0.0
+        top_plaat_aanwezig = _aanwezig("EindplaatBoven_")
+        top_plaat_dikte = float(p.EndPlate_Thickness) if top_plaat_aanwezig else 0.0
         draad = str(p.Thread_Size)
         voet_h = float(p.Height_Caster_Or_Foot)
         boven_dikte = float(p.TopBoard_Thickness) if _aanwezig("Bovenblad") else 0.0
@@ -1227,6 +1349,16 @@ class VoronTafelSamenvatting:
         if plaat_aanwezig and plaat_dikte > 0:
             stuklijst.append(("End plate {}x{}x{} ({})".format(int(pb), int(ph), int(plaat_dikte), draad), "Plate steel", 4, plaat_dikte))
             stuklijst.append(("Hex nut {} (welded on end plate)".format(draad), "Steel", 4, MOER_MATEN[draad][1]))
+        if top_plaat_aanwezig and top_plaat_dikte > 0:
+            stuklijst.append(("Top end plate {}x{}x{} ({})".format(int(pb), int(ph), int(top_plaat_dikte), draad), "Plate steel", 4, top_plaat_dikte))
+            stuklijst.append(("Hex nut {} (welded under top plate)".format(draad), "Steel", 4, MOER_MATEN[draad][1]))
+            if _aanwezig("Sluitring_"):
+                stuklijst.append(("Washer {} (under socket screw head)".format(draad), "Steel", 4, 2.0))
+            if _aanwezig("Inbusbout_"):
+                schacht_len = float(p.EndPlate_Thickness) + boven_dikte - float(p.Counterbore_Depth) + 2.0 + MOER_MATEN[draad][1] / 2.0
+                stuklijst.append(("Socket screw {}".format(draad), draad, 4, schacht_len))
+            if _aanwezig("Afdekdop_"):
+                stuklijst.append(("Plastic cover cap {}".format(draad), "Plastic", 4, 5.5))
 
         gd_hoogte = 0.0
         caster_obj = _eerste("Caster_")
@@ -1249,7 +1381,7 @@ class VoronTafelSamenvatting:
                 pass
         staal_gewicht_kg = (staal_volume / 1e6) * 7.85
 
-        obj.Total_WorkingHeight = Hz + plaat_dikte + extra_voet + boven_dikte
+        obj.Total_WorkingHeight = Hz + plaat_dikte + top_plaat_dikte + extra_voet + boven_dikte
         obj.Estimated_SteelWeight_kg = round(staal_gewicht_kg, 2)
         obj.PartsList = ["{}|{}|{}|{:.1f}".format(n, pr, a, l) for n, pr, a, l in stuklijst]
 
@@ -1395,9 +1527,64 @@ def _bouw_tree(doc, container, params):
         pad.Profile = sk; pad.Length = boven_dikte
         pad.setExpression("Length", "{}.TopBoard_Thickness".format(P))
         doc.recompute()
-        _plaats(body, P, (Lx / 2.0, Ly / 2.0, Hz), "{}.Length_X / 2".format(P), "{}.Depth_Y / 2".format(P),
-                "{}.Height_Z".format(P), 0.0, 0.0, EXPLODE_Z["bovenblad"])
+        # Counterbore holes at the 4 leg positions (washer + socket head + cover cap sit in them)
+        draad_dia_num = {"M8": 8.0, "M10": 10.0, "M12": 12.0}.get(draad, 12.0)
+        kop_h_num = {"M8": 8.0, "M10": 10.0, "M12": 12.0}.get(draad, 12.0)
+        cb_dia_num = {"M8": 18.0, "M10": 21.0, "M12": 23.0}.get(draad, 23.0)
+        cb_depth_num = 2.0 + kop_h_num + 6.0
+        sk_hole = _sketch(body, "HolePoints", "XY_Plane")
+        sk_hole.AttachmentOffset = App.Placement(App.Vector(0, 0, boven_dikte), App.Rotation())
+        sk_hole.setExpression("AttachmentOffset.Base.z", "{}.TopBoard_Thickness".format(P))
+        for i, (suffix, px, py, _ex, _ey, _x, _y) in enumerate(hoeken, start=1):
+            pt = sk_hole.addGeometry(Part.Point(App.Vector(px - Lx / 2.0, py - Ly / 2.0, 0)), False)
+            cx = sk_hole.addConstraint(Sketcher.Constraint("DistanceX", -1, 1, pt, 1, px - Lx / 2.0))
+            sk_hole.renameConstraint(cx, "P{}_X".format(i))
+            _dim(sk_hole, "P{}_X".format(i), ("-({0}.Length_X - {0}.Leg_Width) / 2".format(P) if px < Lx / 2.0 else "({0}.Length_X - {0}.Leg_Width) / 2".format(P)))
+            cy = sk_hole.addConstraint(Sketcher.Constraint("DistanceY", -1, 1, pt, 1, py - Ly / 2.0))
+            sk_hole.renameConstraint(cy, "P{}_Y".format(i))
+            _dim(sk_hole, "P{}_Y".format(i), ("-({0}.Depth_Y - {0}.Leg_Height) / 2".format(P) if py < Ly / 2.0 else "({0}.Depth_Y - {0}.Leg_Height) / 2".format(P)))
+        hole = body.newObject("PartDesign::Hole", "Counterbore")
+        hole.Profile = sk_hole
+        hole.ThreadType = 'None'
+        hole.Threaded = False
+        hole.DepthType = 'ThroughAll'
+        hole.DrillPoint = 'Flat'
+        hole.Diameter = draad_dia_num
+        hole.setExpression("Diameter", "{}.Thread_Dia".format(P))
+        hole.HoleCutCustomValues = True
+        hole.HoleCutType = 'Counterbore'
+        hole.HoleCutDiameter = cb_dia_num
+        hole.setExpression("HoleCutDiameter", "{}.Counterbore_Dia".format(P))
+        hole.HoleCutDepth = cb_depth_num
+        hole.setExpression("HoleCutDepth", "{}.Counterbore_Depth".format(P))
+        doc.recompute()
+        # The board rests on the welded top plates (always generated with the top board)
+        top_plaat_dikte = float(params.EndPlate_Thickness)
+        _plaats(body, P, (Lx / 2.0, Ly / 2.0, Hz + top_plaat_dikte), "{}.Length_X / 2".format(P), "{}.Depth_Y / 2".format(P),
+                "{}.Height_Z + {}.EndPlate_Thickness".format(P, P), 0.0, 0.0, EXPLODE_Z["bovenblad"])
         kleuren.append((body, "hout"))
+
+        nut_h = MOER_MATEN[draad][1]
+        schacht_len = top_plaat_dikte + boven_dikte - cb_depth_num + 2.0 + nut_h / 2.0
+        ring_z_expr = "{}.Height_Z + {}.EndPlate_Thickness + {}.TopBoard_Thickness - {}.Counterbore_Depth".format(P, P, P, P)
+        for suffix, px, py, ex_expr, ey_expr, _x, _y in hoeken:
+            tp = _maak_eindplaat(doc, container, "EindplaatBoven_" + suffix, pb, ph, top_plaat_dikte, P)
+            _plaats(tp, P, (px, py, Hz), ex_expr, ey_expr, "{}.Height_Z".format(P), 0.0, 0.0, EXPLODE_Z["topplate"])
+            staal.append(tp); kleuren.append((tp, "staal"))
+            tn = _maak_moer(doc, container, "MoerBoven_" + suffix, draad, P)
+            _plaats(tn, P, (px, py, Hz - nut_h), ex_expr, ey_expr, "{}.Height_Z - {}.Nut_Height".format(P, P), 0.0, 0.0, EXPLODE_Z["topplate"])
+            staal.append(tn); kleuren.append((tn, "staal"))
+            ring = _maak_sluitring(doc, container, "Sluitring_" + suffix, draad, P)
+            _plaats(ring, P, (px, py, Hz + top_plaat_dikte + boven_dikte - cb_depth_num), ex_expr, ey_expr, ring_z_expr, 0.0, 0.0, EXPLODE_Z["washer"])
+            staal.append(ring); kleuren.append((ring, "staal"))
+            bout = _maak_inbusbout(doc, container, "Inbusbout_" + suffix, draad, P, schacht_len)
+            _plaats(bout, P, (px, py, Hz + top_plaat_dikte + boven_dikte - cb_depth_num + 2.0), ex_expr, ey_expr,
+                    "({}) + 2 mm".format(ring_z_expr), 0.0, 0.0, EXPLODE_Z["screw"])
+            kleuren.append((bout, "hardware"))
+            dop = _maak_afdekdop(doc, container, "Afdekdop_" + suffix, draad, P)
+            _plaats(dop, P, (px, py, Hz + top_plaat_dikte + boven_dikte), ex_expr, ey_expr,
+                    "{}.Height_Z + {}.EndPlate_Thickness + {}.TopBoard_Thickness".format(P, P, P), 0.0, 0.0, EXPLODE_Z["covercap"])
+            kleuren.append((dop, "plastic"))
 
     if params.LowerBoard_On:
         onder_dikte = float(params.LowerBoard_Thickness)

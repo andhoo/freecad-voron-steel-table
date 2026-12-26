@@ -48,6 +48,9 @@ both files together after copying.
   (× 7.85 kg).
 - Mounting options under the legs: real Footmaster GD-40-S levelling caster
   (STEP), parametric levelling feet, or end plate only.
+- Top board mounted per leg: welded steel top plate with a hex nut
+  underneath, flat washer, cylindrical socket-head screw in a counterbore
+  and a plastic cover cap flush with the board surface (Misumi MTCS style).
 - A **`Stuklijst` spreadsheet** (parts list) with quantities and lengths,
   kept in sync with the geometry, plus total working height and estimated
   steel weight on the `Samenvatting` object.
