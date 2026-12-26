@@ -1882,54 +1882,82 @@ def _maak_tekening(doc, container, params):
         except Exception:
             pass
 
-        transform = _view_transform(view, snapshot_shape)
-        # Batch the additions below: without this, every cosmetic/balloon
-        # addition recomputes the (slow) hidden-line view again.
-        try:
-            page.KeepUpdated = False
-        except Exception:
-            pass
-        # Cosmetic centre lines along the mounting stacks
-        for stack in stapels:
-            for a, b in zip(stack, stack[1:]):
-                try:
-                    ax, ay = transform(a)
-                    bx, by = transform(b)
-                    tag = view.makeCosmeticLine(App.Vector(ax, ay, 0), App.Vector(bx, by, 0))
+        poging = {"n": 0}
+
+        def _verberg_snapshot():
+            if App.GuiUp and snapshot.ViewObject is not None:
+                snapshot.ViewObject.Visibility = False
+
+        def _afwerken():
+            # In the GUI the HLR geometry of a TechDraw view can appear
+            # asynchronously; add cosmetic lines only once it really exists,
+            # otherwise FreeCAD reports "has no geometry yet" per line.
+            try:
+                heeft_geometrie = len(view.getVisibleEdges()) > 0
+            except Exception:
+                heeft_geometrie = False
+            if not heeft_geometrie:
+                if App.GuiUp and poging["n"] < 100:
+                    poging["n"] += 1
                     try:
-                        edge = view.getCosmeticEdge(tag)
-                        for attr in ("LineStyle", "Style"):
-                            try:
-                                setattr(edge, attr, "DashDot")
-                            except Exception:
-                                pass
+                        view.touch()
+                        doc.recompute()
                     except Exception:
                         pass
-                except Exception:
-                    pass
-        # Balloons in parts-list order
-        for i, pt in enumerate(specs, start=1):
-            ox, oy = transform(pt)
-            bal = doc.addObject("TechDraw::DrawViewBalloon", "Balloon{}".format(i))
-            bal.SourceView = view
-            bal.Text = str(i)
-            bal.OriginX = ox
-            bal.OriginY = oy
-            leng = math.hypot(ox, oy)
-            if leng < 1e-6:
-                dx, dy = 0.7, 0.7
-            else:
-                dx, dy = ox / leng, oy / leng
-            bal.X = ox + dx * 32.0
-            bal.Y = oy + dy * 32.0
-            page.addView(bal)
-        try:
-            page.KeepUpdated = True
-        except Exception:
-            pass
-        doc.recompute()
-        if App.GuiUp and snapshot.ViewObject is not None:
-            snapshot.ViewObject.Visibility = False
+                    QtCore.QTimer.singleShot(100, _afwerken)
+                    return
+                App.Console.PrintError("VoronTafel drawing: view geometry not ready; centre lines/balloons skipped\n")
+                _verberg_snapshot()
+                return
+            transform = _view_transform(view, snapshot_shape)
+            # Batch the additions below: without this, every cosmetic/balloon
+            # addition recomputes the (slow) hidden-line view again.
+            try:
+                page.KeepUpdated = False
+            except Exception:
+                pass
+            # Cosmetic centre lines along the mounting stacks
+            for stack in stapels:
+                for a, b in zip(stack, stack[1:]):
+                    try:
+                        ax, ay = transform(a)
+                        bx, by = transform(b)
+                        tag = view.makeCosmeticLine(App.Vector(ax, ay, 0), App.Vector(bx, by, 0))
+                        try:
+                            edge = view.getCosmeticEdge(tag)
+                            for attr in ("LineStyle", "Style"):
+                                try:
+                                    setattr(edge, attr, "DashDot")
+                                except Exception:
+                                    pass
+                        except Exception:
+                            pass
+                    except Exception:
+                        pass
+            # Balloons in parts-list order
+            for i, pt in enumerate(specs, start=1):
+                ox, oy = transform(pt)
+                bal = doc.addObject("TechDraw::DrawViewBalloon", "Balloon{}".format(i))
+                bal.SourceView = view
+                bal.Text = str(i)
+                bal.OriginX = ox
+                bal.OriginY = oy
+                leng = math.hypot(ox, oy)
+                if leng < 1e-6:
+                    dx, dy = 0.7, 0.7
+                else:
+                    dx, dy = ox / leng, oy / leng
+                bal.X = ox + dx * 32.0
+                bal.Y = oy + dy * 32.0
+                page.addView(bal)
+            try:
+                page.KeepUpdated = True
+            except Exception:
+                pass
+            doc.recompute()
+            _verberg_snapshot()
+
+        _afwerken()
     except Exception as exc:
         App.Console.PrintError("VoronTafel drawing: {}\n".format(exc))
         try:
