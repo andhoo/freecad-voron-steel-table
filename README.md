@@ -67,6 +67,13 @@ re-run the macro.
   <br><em>Exploded view at Explode = 0.30 — every part is a separate body in the tree</em>
 </p>
 
+Thin grey guide lines along each mounting stack show how the parts belong
+together (they are hidden inside the parts when assembled). The macro also
+creates an A3 TechDraw page ("Exploded view") with an isometric exploded
+snapshot, centre lines and numbered balloons matching the parts list; the
+casters are simplified blocks on that page. Regenerate the macro to refresh
+the drawing after changing dimensions.
+
 ## Notes
 
 - The greyed-out parameters in the VarSet (`Num_Crossbeams_Upper/Lower`,

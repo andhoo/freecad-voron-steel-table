@@ -1266,6 +1266,105 @@ def _kleur_object(obj, groep):
         App.Console.PrintError("VoronTafel appearance {}: {}\n".format(obj.Name, exc))
 
 
+def _container_van(obj):
+    try:
+        return obj.getParent()
+    except Exception:
+        return None
+
+
+def _zoek_object(doc, ouder, prefix, hoek=None):
+    for o in doc.Objects:
+        if not o.Name.startswith(prefix):
+            continue
+        if hoek is not None and ("_" + hoek) not in o.Name:
+            continue
+        if ouder is not None:
+            try:
+                if o.getParent() != ouder:
+                    continue
+            except Exception:
+                pass
+        return o
+    return None
+
+
+def _as_punt(obj, deel="center"):
+    bb = obj.Shape.BoundBox
+    z = bb.ZMin if deel == "min" else bb.ZMax if deel == "max" else bb.Center.z
+    return App.Vector(obj.Placement.Base.x, obj.Placement.Base.y, z)
+
+
+def _stapel_punten(doc, params, ouder, hoek):
+    """Centre points of the bottom and top mounting stacks for one leg corner."""
+    leg = _zoek_object(doc, ouder, "Poot_", hoek)
+    bottom = []
+    caster = _zoek_object(doc, ouder, "Caster_", hoek) or _zoek_object(doc, ouder, "Stelvoet_", hoek)
+    if caster is not None:
+        bottom.append(_as_punt(caster))
+    epl = _zoek_object(doc, ouder, "Eindplaat_", hoek)
+    if epl is not None:
+        bottom.append(_as_punt(epl))
+    moer = _zoek_object(doc, ouder, "Moer_", hoek)
+    if moer is not None:
+        bottom.append(_as_punt(moer))
+    top = []
+    if leg is not None:
+        bottom.append(_as_punt(leg, "min"))
+        top.append(_as_punt(leg, "max"))
+    tn = _zoek_object(doc, ouder, "MoerBoven_", hoek)
+    if tn is not None:
+        top.append(_as_punt(tn))
+    tp = _zoek_object(doc, ouder, "EindplaatBoven_", hoek)
+    if tp is not None:
+        top.append(_as_punt(tp))
+    board = _zoek_object(doc, ouder, "Bovenblad")
+    if board is not None:
+        lx = float(params.Length_X); ly = float(params.Depth_Y)
+        hx = float(params.Leg_Width) / 2.0 if hoek[1] == "L" else lx - float(params.Leg_Width) / 2.0
+        hy = float(params.Leg_Height) / 2.0 if hoek[0] == "V" else ly - float(params.Leg_Height) / 2.0
+        top.append(App.Vector(hx, hy, board.Shape.BoundBox.Center.z))
+    for prefix in ("Sluitring_", "Inbusbout_", "Afdekdop_"):
+        o = _zoek_object(doc, ouder, prefix, hoek)
+        if o is not None:
+            top.append(_as_punt(o))
+    return bottom, top
+
+
+class VoronExplodeHulplijnen:
+    """Thin guide lines along the four mounting stacks; they follow Explode."""
+
+    def __init__(self, obj, parameters):
+        obj.Proxy = self
+        obj.addProperty("App::PropertyLength", "Control_Sum", "Summary", "Sum of parameters; makes this controller recompute on changes")
+        pref = parameters.Name
+        obj.setExpression("Control_Sum",
+                          "{0}.Length_X + {0}.Depth_Y + {0}.Height_Z + {0}.Height_LowerFrame "
+                          "+ {0}.EndPlate_Thickness + {0}.Height_Caster_Or_Foot + {0}.TopBoard_Thickness "
+                          "+ {0}.TopBoard_Overhang + {0}.LowerBoard_Thickness + {0}.Explode * 1 mm".format(pref))
+
+    def _parameters(self, obj):
+        for o in obj.Document.Objects:
+            if o.TypeId == "App::VarSet":
+                return o
+        return None
+
+    def execute(self, obj):
+        p = self._parameters(obj)
+        if p is None:
+            return
+        doc = obj.Document
+        ouder = _container_van(obj)
+        segments = []
+        for hoek in ("VL", "VR", "AL", "AR"):
+            bottom, top = _stapel_punten(doc, p, ouder, hoek)
+            for stack in (bottom, top):
+                for a, b in zip(stack, stack[1:]):
+                    if a.distanceToPoint(b) > 0.01:
+                        segments.append(Part.makeLine(a, b))
+        obj.Shape = Part.makeCompound(segments) if segments else Part.makeCompound([])
+
+
 class VoronTafelSamenvatting:
     """Controller: BOM + gewicht + totale hoogte uit de boom-Bodies."""
 
@@ -1644,6 +1743,193 @@ def _bouw_tree(doc, container, params):
     return staal, kleuren
 
 
+def _techdraw_template_pad():
+    naam = os.path.join("Mod", "TechDraw", "Templates", "ISO", "A3_Landscape_ISO5457_advanced.svg")
+    kandidaten = []
+    home = App.getHomePath()
+    kandidaten.append(os.path.join(home, "data", naam))
+    kandidaten.append(os.path.join(home, naam))
+    try:
+        kandidaten.append(os.path.join(App.getUserAppDataDir(), naam))
+    except Exception:
+        pass
+    for pad in kandidaten:
+        if os.path.isfile(pad):
+            return pad
+    return None
+
+
+def _view_transform(view, snapshot_shape):
+    """Affine map 3D -> view coordinates, fitted on the visible view vertices."""
+    def norm(v):
+        l = math.sqrt(sum(c * c for c in v)) or 1.0
+        return tuple(c / l for c in v)
+    def cross(a, b):
+        return (a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0])
+    def dot(a, b):
+        return sum(x * y for x, y in zip(a, b))
+    n = norm((view.Direction.x, view.Direction.y, view.Direction.z))
+    vx = norm((view.XDirection.x, view.XDirection.y, view.XDirection.z))
+    vy = norm(cross(n, vx))
+    xa = cross(vy, n)
+    bb = snapshot_shape.BoundBox
+    corners = [(x, y, z) for x in (bb.XMin, bb.XMax) for y in (bb.YMin, bb.YMax) for z in (bb.ZMin, bb.ZMax)]
+    cand = [(dot(c, xa), -dot(c, vy)) for c in corners]
+    pts = set()
+    try:
+        for e in view.getVisibleEdges():
+            for v in e.Vertexes:
+                pts.add((v.Point.x, v.Point.y))
+    except Exception:
+        pts = set()
+    if pts:
+        ax0 = min(p[0] for p in pts); ax1 = max(p[0] for p in pts)
+        ay0 = min(p[1] for p in pts); ay1 = max(p[1] for p in pts)
+    else:
+        ax0 = ax1 = ay0 = ay1 = 0.0
+    cx0 = min(p[0] for p in cand); cx1 = max(p[0] for p in cand)
+    cy0 = min(p[1] for p in cand); cy1 = max(p[1] for p in cand)
+    sx = (ax1 - ax0) / (cx1 - cx0) if cx1 > cx0 and pts else float(view.Scale)
+    sy = (ay1 - ay0) / (cy1 - cy0) if cy1 > cy0 and pts else float(view.Scale)
+    ox = (ax0 + ax1) / 2.0 - sx * (cx0 + cx1) / 2.0
+    oy = (ay0 + ay1) / 2.0 - sy * (cy0 + cy1) / 2.0
+    def transform(p):
+        return (sx * dot((p.x, p.y, p.z), xa) + ox, sy * (-dot((p.x, p.y, p.z), vy)) + oy)
+    return transform
+
+
+def _maak_tekening(doc, container, params):
+    """Create an A3 TechDraw page with a frozen exploded isometric snapshot,
+    cosmetic stack centre lines and numbered balloons (parts-list order)."""
+    try:
+        pad_template = _techdraw_template_pad()
+        if pad_template is None:
+            App.Console.PrintError("VoronTafel drawing: A3 template not found\n")
+            return
+        ouder = container
+        orig_explode = float(params.Explode)
+        params.Explode = 1.0
+        doc.recompute()
+        # Capture representative points and stack points in the exploded state
+        def _rep(prefix, hoek="VL"):
+            o = _zoek_object(doc, ouder, prefix, hoek)
+            return o.Shape.BoundBox.Center if o is not None and o.Shape is not None and not o.Shape.isNull() else None
+        specs = []
+        for prefix, hoek in (("Poot_", "VL"), ("Boven_Ligger_Voor", None), ("Boven_Ligger_Links", None),
+                             ("Dwarsbalk_Boven_", None), ("Onder_Ligger_Voor", None), ("Onder_Ligger_Links", None),
+                             ("Dwarsbalk_Onder_", None), ("Eindplaat_", "VL"), ("Moer_", "VL"),
+                             ("EindplaatBoven_", "VL"), ("MoerBoven_", "VL"), ("Sluitring_", "VL"),
+                             ("Inbusbout_", "VL"), ("Afdekdop_", "VL")):
+            pt = _rep(prefix, hoek)
+            if pt is not None:
+                specs.append(pt)
+        caster_pt = _rep("Caster_", "VL") or _rep("Stelvoet_", "VL")
+        if caster_pt is not None:
+            specs.append(caster_pt)
+        stapels = []
+        for hoek in ("VL", "VR", "AL", "AR"):
+            b_pts, t_pts = _stapel_punten(doc, params, ouder, hoek)
+            stapels.append(b_pts)
+            stapels.append(t_pts)
+        # Snapshot shape (exploded state, incl. guide lines), then restore Explode
+        shapes = []
+        for o in container.Group:
+            if o.TypeId in ("PartDesign::Body", "Part::Feature"):
+                if getattr(o, "Shape", None) is not None and not o.Shape.isNull():
+                    if o.Name.startswith("Caster_"):
+                        # The STEP casters (~11.7k faces) make the TechDraw hidden-line
+                        # calculation take many minutes; the drawing uses a plain
+                        # bounding block per caster (the 3D model keeps the real STEP).
+                        bb = o.Shape.BoundBox
+                        shapes.append(Part.makeBox(bb.XLength, bb.YLength, bb.ZLength, App.Vector(bb.XMin, bb.YMin, bb.ZMin)))
+                    else:
+                        shapes.append(o.Shape.copy())
+        guide = _zoek_object(doc, ouder, "ExplodeHulplijnen")
+        if guide is not None and getattr(guide, "Shape", None) is not None and not guide.Shape.isNull():
+            shapes.append(guide.Shape.copy())
+        snapshot_shape = Part.makeCompound(shapes)
+        params.Explode = orig_explode
+        doc.recompute()
+
+        snapshot = doc.addObject("Part::Feature", "ExplodedSnapshot")
+        snapshot.Label = "Exploded snapshot (drawing source)"
+        snapshot.Shape = snapshot_shape
+        if App.GuiUp and snapshot.ViewObject is not None:
+            snapshot.ViewObject.Visibility = False
+
+        page = doc.addObject("TechDraw::DrawPage", "ExplodedDrawing")
+        page.Label = "Exploded view"
+        tmpl = doc.addObject("TechDraw::DrawSVGTemplate", "A3Template")
+        tmpl.Template = pad_template
+        page.Template = tmpl
+        view = doc.addObject("TechDraw::DrawViewPart", "ExplodedView")
+        view.Source = [snapshot]
+        page.addView(view)
+        view.Direction = App.Vector(1, 1, 1)
+        try:
+            view.ScaleType = 'Custom'
+        except Exception:
+            pass
+        view.Scale = 0.4
+        view.X = 205.0
+        view.Y = 150.0
+        doc.recompute()
+
+        transform = _view_transform(view, snapshot_shape)
+        # Batch the additions below: without this, every cosmetic/balloon
+        # addition recomputes the (slow) hidden-line view again.
+        try:
+            page.KeepUpdated = False
+        except Exception:
+            pass
+        # Cosmetic centre lines along the mounting stacks
+        for stack in stapels:
+            for a, b in zip(stack, stack[1:]):
+                try:
+                    ax, ay = transform(a)
+                    bx, by = transform(b)
+                    tag = view.makeCosmeticLine(App.Vector(ax, ay, 0), App.Vector(bx, by, 0))
+                    try:
+                        edge = view.getCosmeticEdge(tag)
+                        for attr in ("LineStyle", "Style"):
+                            try:
+                                setattr(edge, attr, "DashDot")
+                            except Exception:
+                                pass
+                    except Exception:
+                        pass
+                except Exception:
+                    pass
+        # Balloons in parts-list order
+        for i, pt in enumerate(specs, start=1):
+            ox, oy = transform(pt)
+            bal = doc.addObject("TechDraw::DrawViewBalloon", "Balloon{}".format(i))
+            bal.SourceView = view
+            bal.Text = str(i)
+            bal.OriginX = ox
+            bal.OriginY = oy
+            leng = math.hypot(ox, oy)
+            if leng < 1e-6:
+                dx, dy = 0.7, 0.7
+            else:
+                dx, dy = ox / leng, oy / leng
+            bal.X = ox + dx * 32.0
+            bal.Y = oy + dy * 32.0
+            page.addView(bal)
+        try:
+            page.KeepUpdated = True
+        except Exception:
+            pass
+        doc.recompute()
+    except Exception as exc:
+        App.Console.PrintError("VoronTafel drawing: {}\n".format(exc))
+        try:
+            params.Explode = orig_explode
+            doc.recompute()
+        except Exception:
+            pass
+
+
 def run_macro():
     dialoog = VoronTafelDialoog()
     if dialoog.exec_() != QtWidgets.QDialog.Accepted:
@@ -1666,10 +1952,21 @@ def run_macro():
     samenvatting.Label = "Summary"
     VoronTafelSamenvatting(samenvatting, staal_delen, parameters)
 
+    hulplijnen = doc.addObject("Part::FeaturePython", "ExplodeHulplijnen")
+    container.addObject(hulplijnen)
+    hulplijnen.Label = "Exploded guide lines"
+    VoronExplodeHulplijnen(hulplijnen, parameters)
+
     doc.recompute()
     _vul_stuklijst_blad(doc, samenvatting.PartsList)
     for obj, groep in kleuren:
         _kleur_object(obj, groep)
+    if App.GuiUp and hulplijnen.ViewObject is not None:
+        try:
+            hulplijnen.ViewObject.LineColor = (0.55, 0.55, 0.55)
+        except Exception:
+            pass
+    _maak_tekening(doc, container, parameters)
     if App.GuiUp:
         Gui.SendMsgToActiveView("ViewFit")
 
