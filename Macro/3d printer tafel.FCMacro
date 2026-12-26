@@ -1319,38 +1319,16 @@ def _stapel_punten(doc, params, ouder, hoek):
     return bottom, top
 
 
-class VoronExplodeHulplijnen:
-    """Thin guide lines along the four mounting stacks; they follow Explode."""
-
-    def __init__(self, obj, parameters):
-        obj.Proxy = self
-        obj.addProperty("App::PropertyLength", "Control_Sum", "Summary", "Sum of parameters; makes this controller recompute on changes")
-        pref = parameters.Name
-        obj.setExpression("Control_Sum",
-                          "{0}.Length_X + {0}.Depth_Y + {0}.Height_Z + {0}.Height_LowerFrame "
-                          "+ {0}.EndPlate_Thickness + {0}.Height_Caster_Or_Foot + {0}.TopBoard_Thickness "
-                          "+ {0}.TopBoard_Overhang + {0}.LowerBoard_Thickness + {0}.Explode * 1 mm".format(pref))
-
-    def _parameters(self, obj):
-        for o in obj.Document.Objects:
-            if o.TypeId == "App::VarSet":
-                return o
-        return None
-
-    def execute(self, obj):
-        p = self._parameters(obj)
-        if p is None:
-            return
-        doc = obj.Document
-        ouder = _container_van(obj)
-        segments = []
-        for hoek in ("VL", "VR", "AL", "AR"):
-            bottom, top = _stapel_punten(doc, p, ouder, hoek)
-            for stack in (bottom, top):
-                for a, b in zip(stack, stack[1:]):
-                    if a.distanceToPoint(b) > 0.01:
-                        segments.append(Part.makeLine(a, b))
-        obj.Shape = Part.makeCompound(segments) if segments else Part.makeCompound([])
+def _bouw_hulplijnen(doc, params, ouder):
+    """Guide-line compound along the four mounting stacks (plain Part::Feature shape)."""
+    segments = []
+    for hoek in ("VL", "VR", "AL", "AR"):
+        bottom, top = _stapel_punten(doc, params, ouder, hoek)
+        for stack in (bottom, top):
+            for a, b in zip(stack, stack[1:]):
+                if a.distanceToPoint(b) > 0.01:
+                    segments.append(Part.makeLine(a, b))
+    return Part.makeCompound(segments) if segments else Part.makeCompound([])
 
 
 class VoronTafelSamenvatting:
@@ -1471,6 +1449,15 @@ class VoronTafelSamenvatting:
         obj.Total_WorkingHeight = Hz + plaat_dikte + extra_voet + boven_dikte
         obj.Estimated_SteelWeight_kg = round(staal_gewicht_kg, 2)
         obj.PartsList = ["{}|{}|{}|{:.1f}".format(n, pr, a, l) for n, pr, a, l in stuklijst]
+
+        # Rebuild the exploded guide lines (plain Part::Feature with a working
+        # visibility toggle; a FeaturePython proxy's eye could not be enabled).
+        guide = _zoek_object(doc, ouder, "ExplodeHulplijnen")
+        if guide is not None:
+            try:
+                guide.Shape = _bouw_hulplijnen(doc, p, ouder)
+            except Exception as exc:
+                App.Console.PrintError("VoronTafel guide lines: {}\n".format(exc))
 
         App.Console.PrintMessage("\n=== PARTS LIST VORON STEEL TABLE ===\n")
         for onderdeel, prof, aantal, lengte_mm in stuklijst:
@@ -1757,10 +1744,10 @@ def run_macro():
     samenvatting.Label = "Summary"
     VoronTafelSamenvatting(samenvatting, staal_delen, parameters)
 
-    hulplijnen = doc.addObject("Part::FeaturePython", "ExplodeHulplijnen")
+    # Plain Part::Feature (not FeaturePython) so the tree eye-toggle works in the GUI.
+    hulplijnen = doc.addObject("Part::Feature", "ExplodeHulplijnen")
     container.addObject(hulplijnen)
     hulplijnen.Label = "Exploded guide lines"
-    VoronExplodeHulplijnen(hulplijnen, parameters)
 
     doc.recompute()
     _vul_stuklijst_blad(doc, samenvatting.PartsList)
@@ -1768,7 +1755,10 @@ def run_macro():
         _kleur_object(obj, groep)
     if App.GuiUp and hulplijnen.ViewObject is not None:
         try:
-            hulplijnen.ViewObject.LineColor = (0.55, 0.55, 0.55)
+            hulplijnen.ViewObject.DisplayMode = "Wireframe"
+            hulplijnen.ViewObject.LineWidth = 2.0
+            hulplijnen.ViewObject.LineColor = (0.30, 0.35, 0.45)
+            hulplijnen.ViewObject.Visibility = True
         except Exception:
             pass
     if App.GuiUp:
