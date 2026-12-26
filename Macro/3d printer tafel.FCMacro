@@ -959,7 +959,7 @@ def _maak_parameters(doc, container, cfg):
 
 
 def _herkomst_vlak(body, rol):
-    if getattr(body, "Origin", None) is None:
+    if getattr(body, "Origin", None) is None or not body.Origin.OriginFeatures:
         body.Document.recompute()
     for o in body.Origin.OriginFeatures:
         if getattr(o, "Role", "") == rol:
@@ -1070,7 +1070,6 @@ def _maak_koker(doc, container, naam, rol, omgekeerd, maten, exprs):
     pad.Reversed = bool(omgekeerd)
     # Deliberately no PartDesign fillet: its edge references turned out to
     # become invalid on parameter changes and block the recompute.
-    doc.recompute()
     return body
 
 
@@ -1085,7 +1084,6 @@ def _maak_eindplaat(doc, container, naam, pb, ph, plaat0, pref):
     pad.Profile = sk
     pad.Length = plaat0
     pad.setExpression("Length", "{}.EndPlate_Thickness".format(pref))
-    doc.recompute()
     return body
 
 
@@ -1113,7 +1111,6 @@ def _maak_moer(doc, container, naam, draad, pref):
     pad.Profile = sk
     pad.Length = hoogte
     pad.setExpression("Length", "{}.Nut_Height".format(pref))
-    doc.recompute()
     return body
 
 
@@ -1128,7 +1125,6 @@ def _maak_stelvoet_body(doc, container, naam, draad, voet_h, pref):
     pad = body.newObject("PartDesign::Pad", "Pad_Foot")
     pad.Profile = sk
     pad.Length = 12.0
-    doc.recompute()
     # Threaded rod
     sk2 = _sketch(body, "ThreadRod", "XY_Plane")
     _dim(sk2, _cirkel(sk2, draad_dia, "Thread_Dia"), "{}.Thread_Dia".format(pref))
@@ -1138,7 +1134,6 @@ def _maak_stelvoet_body(doc, container, naam, draad, voet_h, pref):
     pad2.Profile = sk2
     pad2.Length = voet_h + 15.0
     pad2.setExpression("Length", "{}.Height_Caster_Or_Foot + 15 mm".format(pref))
-    doc.recompute()
     return body
 
 
@@ -1153,7 +1148,6 @@ def _maak_sluitring(doc, container, naam, draad, pref):
     pad = body.newObject("PartDesign::Pad", "Pad")
     pad.Profile = sk
     pad.Length = 2.0
-    doc.recompute()
     return body
 
 
@@ -1175,7 +1169,6 @@ def _maak_inbusbout(doc, container, naam, draad, pref, schacht_len):
     pad.Profile = sk
     pad.Length = schacht_len
     pad.setExpression("Length", schacht_expr)
-    doc.recompute()
     # Cylindrical head
     sk2 = _sketch(body, "Head", "XY_Plane")
     _dim(sk2, _cirkel(sk2, kop_dia, "Head_Dia"), "{}.ScrewHead_Dia".format(pref))
@@ -1183,7 +1176,6 @@ def _maak_inbusbout(doc, container, naam, draad, pref, schacht_len):
     pad2.Profile = sk2
     pad2.Length = kop_h
     pad2.setExpression("Length", "{}.ScrewHead_Height".format(pref))
-    doc.recompute()
     # Hexagon socket pocket in the head top
     sk3 = _sketch(body, "Socket", "XY_Plane")
     straal = socket_dia / math.sqrt(3.0)
@@ -1207,7 +1199,6 @@ def _maak_inbusbout(doc, container, naam, draad, pref, schacht_len):
     pocket.Profile = sk3
     pocket.Length = kop_h * 0.6
     pocket.setExpression("Length", "{}.ScrewHead_Height * 0.6".format(pref))
-    doc.recompute()
     return body
 
 
@@ -1223,7 +1214,6 @@ def _maak_afdekdop(doc, container, naam, draad, pref):
     pad.Profile = sk
     pad.Length = 2.5
     pad.Reversed = True
-    doc.recompute()
     # Neck stem
     sk2 = _sketch(body, "Stem", "XY_Plane")
     _dim(sk2, _cirkel(sk2, cap_dia - 6.0, "Stem_Dia"), "{}.Cap_Dia - 6 mm".format(pref))
@@ -1232,7 +1222,6 @@ def _maak_afdekdop(doc, container, naam, draad, pref):
     pad2.Profile = sk2
     pad2.Length = 2.0
     pad2.Reversed = True
-    doc.recompute()
     # Barb lip (snap-fit ring near the stem foot)
     sk3 = _sketch(body, "Barb", "XY_Plane")
     _dim(sk3, _cirkel(sk3, cap_dia - 0.4, "Barb_Dia"), "{}.Cap_Dia - 0.4 mm".format(pref))
@@ -1241,7 +1230,6 @@ def _maak_afdekdop(doc, container, naam, draad, pref):
     pad3.Profile = sk3
     pad3.Length = 1.0
     pad3.Reversed = True
-    doc.recompute()
     return body
 
 
@@ -1743,230 +1731,6 @@ def _bouw_tree(doc, container, params):
     return staal, kleuren
 
 
-def _techdraw_template_pad():
-    naam = os.path.join("Mod", "TechDraw", "Templates", "ISO", "A3_Landscape_ISO5457_advanced.svg")
-    kandidaten = []
-    home = App.getHomePath()
-    kandidaten.append(os.path.join(home, "data", naam))
-    kandidaten.append(os.path.join(home, naam))
-    try:
-        kandidaten.append(os.path.join(App.getUserAppDataDir(), naam))
-    except Exception:
-        pass
-    for pad in kandidaten:
-        if os.path.isfile(pad):
-            return pad
-    return None
-
-
-def _view_transform(view, snapshot_shape):
-    """Affine map 3D -> view coordinates, fitted on the visible view vertices."""
-    def norm(v):
-        l = math.sqrt(sum(c * c for c in v)) or 1.0
-        return tuple(c / l for c in v)
-    def cross(a, b):
-        return (a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0])
-    def dot(a, b):
-        return sum(x * y for x, y in zip(a, b))
-    n = norm((view.Direction.x, view.Direction.y, view.Direction.z))
-    vx = norm((view.XDirection.x, view.XDirection.y, view.XDirection.z))
-    vy = norm(cross(n, vx))
-    xa = cross(vy, n)
-    bb = snapshot_shape.BoundBox
-    corners = [(x, y, z) for x in (bb.XMin, bb.XMax) for y in (bb.YMin, bb.YMax) for z in (bb.ZMin, bb.ZMax)]
-    cand = [(dot(c, xa), -dot(c, vy)) for c in corners]
-    pts = set()
-    try:
-        for e in view.getVisibleEdges():
-            for v in e.Vertexes:
-                pts.add((v.Point.x, v.Point.y))
-    except Exception:
-        pts = set()
-    if pts:
-        ax0 = min(p[0] for p in pts); ax1 = max(p[0] for p in pts)
-        ay0 = min(p[1] for p in pts); ay1 = max(p[1] for p in pts)
-    else:
-        ax0 = ax1 = ay0 = ay1 = 0.0
-    cx0 = min(p[0] for p in cand); cx1 = max(p[0] for p in cand)
-    cy0 = min(p[1] for p in cand); cy1 = max(p[1] for p in cand)
-    sx = (ax1 - ax0) / (cx1 - cx0) if cx1 > cx0 and pts else float(view.Scale)
-    sy = (ay1 - ay0) / (cy1 - cy0) if cy1 > cy0 and pts else float(view.Scale)
-    ox = (ax0 + ax1) / 2.0 - sx * (cx0 + cx1) / 2.0
-    oy = (ay0 + ay1) / 2.0 - sy * (cy0 + cy1) / 2.0
-    def transform(p):
-        return (sx * dot((p.x, p.y, p.z), xa) + ox, sy * (-dot((p.x, p.y, p.z), vy)) + oy)
-    return transform
-
-
-def _maak_tekening(doc, container, params):
-    """Create an A3 TechDraw page with a frozen exploded isometric snapshot,
-    cosmetic stack centre lines and numbered balloons (parts-list order)."""
-    try:
-        pad_template = _techdraw_template_pad()
-        if pad_template is None:
-            App.Console.PrintError("VoronTafel drawing: A3 template not found\n")
-            return
-        ouder = container
-        orig_explode = float(params.Explode)
-        params.Explode = 1.0
-        doc.recompute()
-        # Capture representative points and stack points in the exploded state
-        def _rep(prefix, hoek="VL"):
-            o = _zoek_object(doc, ouder, prefix, hoek)
-            return o.Shape.BoundBox.Center if o is not None and o.Shape is not None and not o.Shape.isNull() else None
-        specs = []
-        for prefix, hoek in (("Poot_", "VL"), ("Boven_Ligger_Voor", None), ("Boven_Ligger_Links", None),
-                             ("Dwarsbalk_Boven_", None), ("Onder_Ligger_Voor", None), ("Onder_Ligger_Links", None),
-                             ("Dwarsbalk_Onder_", None), ("Eindplaat_", "VL"), ("Moer_", "VL"),
-                             ("EindplaatBoven_", "VL"), ("MoerBoven_", "VL"), ("Sluitring_", "VL"),
-                             ("Inbusbout_", "VL"), ("Afdekdop_", "VL")):
-            pt = _rep(prefix, hoek)
-            if pt is not None:
-                specs.append(pt)
-        caster_pt = _rep("Caster_", "VL") or _rep("Stelvoet_", "VL")
-        if caster_pt is not None:
-            specs.append(caster_pt)
-        stapels = []
-        for hoek in ("VL", "VR", "AL", "AR"):
-            b_pts, t_pts = _stapel_punten(doc, params, ouder, hoek)
-            stapels.append(b_pts)
-            stapels.append(t_pts)
-        # Snapshot shape (exploded state, incl. guide lines), then restore Explode
-        shapes = []
-        for o in container.Group:
-            if o.TypeId in ("PartDesign::Body", "Part::Feature"):
-                if getattr(o, "Shape", None) is not None and not o.Shape.isNull():
-                    if o.Name.startswith("Caster_"):
-                        # The STEP casters (~11.7k faces) make the TechDraw hidden-line
-                        # calculation take many minutes; the drawing uses a plain
-                        # bounding block per caster (the 3D model keeps the real STEP).
-                        bb = o.Shape.BoundBox
-                        shapes.append(Part.makeBox(bb.XLength, bb.YLength, bb.ZLength, App.Vector(bb.XMin, bb.YMin, bb.ZMin)))
-                    else:
-                        shapes.append(o.Shape.copy())
-        guide = _zoek_object(doc, ouder, "ExplodeHulplijnen")
-        if guide is not None and getattr(guide, "Shape", None) is not None and not guide.Shape.isNull():
-            shapes.append(guide.Shape.copy())
-        snapshot_shape = Part.makeCompound(shapes)
-        params.Explode = orig_explode
-        doc.recompute()
-
-        snapshot = doc.addObject("Part::Feature", "ExplodedSnapshot")
-        snapshot.Label = "Exploded snapshot (drawing source)"
-        snapshot.Shape = snapshot_shape
-        # NOTE: do not hide the snapshot yet. In the GUI, TechDraw derives no
-        # view geometry from a hidden source object, and adding cosmetic
-        # lines then fails with "has no geometry yet". It is hidden at the
-        # end of this function, after lines/balloons are created.
-
-        page = doc.addObject("TechDraw::DrawPage", "ExplodedDrawing")
-        page.Label = "Exploded view"
-        tmpl = doc.addObject("TechDraw::DrawSVGTemplate", "A3Template")
-        tmpl.Template = pad_template
-        page.Template = tmpl
-        view = doc.addObject("TechDraw::DrawViewPart", "ExplodedView")
-        view.Source = [snapshot]
-        page.addView(view)
-        view.Direction = App.Vector(1, 1, 1)
-        try:
-            view.ScaleType = 'Custom'
-        except Exception:
-            pass
-        view.Scale = 0.4
-        view.X = 205.0
-        view.Y = 150.0
-        doc.recompute()
-        # Force the view geometry in the GUI as well (recompute can be deferred there)
-        try:
-            view.recompute()
-        except Exception:
-            pass
-
-        poging = {"n": 0}
-
-        def _verberg_snapshot():
-            if App.GuiUp and snapshot.ViewObject is not None:
-                snapshot.ViewObject.Visibility = False
-
-        def _afwerken():
-            # In the GUI the HLR geometry of a TechDraw view can appear
-            # asynchronously; add cosmetic lines only once it really exists,
-            # otherwise FreeCAD reports "has no geometry yet" per line.
-            try:
-                heeft_geometrie = len(view.getVisibleEdges()) > 0
-            except Exception:
-                heeft_geometrie = False
-            if not heeft_geometrie:
-                if App.GuiUp and poging["n"] < 100:
-                    poging["n"] += 1
-                    try:
-                        view.touch()
-                        doc.recompute()
-                    except Exception:
-                        pass
-                    QtCore.QTimer.singleShot(100, _afwerken)
-                    return
-                App.Console.PrintError("VoronTafel drawing: view geometry not ready; centre lines/balloons skipped\n")
-                _verberg_snapshot()
-                return
-            transform = _view_transform(view, snapshot_shape)
-            # Batch the additions below: without this, every cosmetic/balloon
-            # addition recomputes the (slow) hidden-line view again.
-            try:
-                page.KeepUpdated = False
-            except Exception:
-                pass
-            # Cosmetic centre lines along the mounting stacks
-            for stack in stapels:
-                for a, b in zip(stack, stack[1:]):
-                    try:
-                        ax, ay = transform(a)
-                        bx, by = transform(b)
-                        tag = view.makeCosmeticLine(App.Vector(ax, ay, 0), App.Vector(bx, by, 0))
-                        try:
-                            edge = view.getCosmeticEdge(tag)
-                            for attr in ("LineStyle", "Style"):
-                                try:
-                                    setattr(edge, attr, "DashDot")
-                                except Exception:
-                                    pass
-                        except Exception:
-                            pass
-                    except Exception:
-                        pass
-            # Balloons in parts-list order
-            for i, pt in enumerate(specs, start=1):
-                ox, oy = transform(pt)
-                bal = doc.addObject("TechDraw::DrawViewBalloon", "Balloon{}".format(i))
-                bal.SourceView = view
-                bal.Text = str(i)
-                bal.OriginX = ox
-                bal.OriginY = oy
-                leng = math.hypot(ox, oy)
-                if leng < 1e-6:
-                    dx, dy = 0.7, 0.7
-                else:
-                    dx, dy = ox / leng, oy / leng
-                bal.X = ox + dx * 32.0
-                bal.Y = oy + dy * 32.0
-                page.addView(bal)
-            try:
-                page.KeepUpdated = True
-            except Exception:
-                pass
-            doc.recompute()
-            _verberg_snapshot()
-
-        _afwerken()
-    except Exception as exc:
-        App.Console.PrintError("VoronTafel drawing: {}\n".format(exc))
-        try:
-            params.Explode = orig_explode
-            doc.recompute()
-        except Exception:
-            pass
-
-
 def run_macro():
     dialoog = VoronTafelDialoog()
     if dialoog.exec_() != QtWidgets.QDialog.Accepted:
@@ -2003,7 +1767,6 @@ def run_macro():
             hulplijnen.ViewObject.LineColor = (0.55, 0.55, 0.55)
         except Exception:
             pass
-    _maak_tekening(doc, container, parameters)
     if App.GuiUp:
         Gui.SendMsgToActiveView("ViewFit")
 

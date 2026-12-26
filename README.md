@@ -68,11 +68,7 @@ re-run the macro.
 </p>
 
 Thin grey guide lines along each mounting stack show how the parts belong
-together (they are hidden inside the parts when assembled). The macro also
-creates an A3 TechDraw page ("Exploded view") with an isometric exploded
-snapshot, centre lines and numbered balloons matching the parts list; the
-casters are simplified blocks on that page. Regenerate the macro to refresh
-the drawing after changing dimensions.
+together (they are hidden inside the parts when assembled).
 
 ## Notes
 
