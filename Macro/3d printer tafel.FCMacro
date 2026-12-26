@@ -1468,7 +1468,7 @@ class VoronTafelSamenvatting:
                 pass
         staal_gewicht_kg = (staal_volume / 1e6) * 7.85
 
-        obj.Total_WorkingHeight = Hz + plaat_dikte + top_plaat_dikte + extra_voet + boven_dikte
+        obj.Total_WorkingHeight = Hz + plaat_dikte + extra_voet + boven_dikte
         obj.Estimated_SteelWeight_kg = round(staal_gewicht_kg, 2)
         obj.PartsList = ["{}|{}|{}|{:.1f}".format(n, pr, a, l) for n, pr, a, l in stuklijst]
 
@@ -1645,32 +1645,33 @@ def _bouw_tree(doc, container, params):
         hole.HoleCutDepth = cb_depth_num
         hole.setExpression("HoleCutDepth", "{}.Counterbore_Depth".format(P))
         doc.recompute()
-        # The board rests on the welded top plates (always generated with the top board)
+        # Top plates are inset in the leg tops, flush with the top of the legs/horizontal
+        # beams (Height_Z): nothing protrudes above the beams. The board rests at Height_Z.
         top_plaat_dikte = float(params.EndPlate_Thickness)
-        _plaats(body, P, (Lx / 2.0, Ly / 2.0, Hz + top_plaat_dikte), "{}.Length_X / 2".format(P), "{}.Depth_Y / 2".format(P),
-                "{}.Height_Z + {}.EndPlate_Thickness".format(P, P), 0.0, 0.0, EXPLODE_Z["bovenblad"])
+        _plaats(body, P, (Lx / 2.0, Ly / 2.0, Hz), "{}.Length_X / 2".format(P), "{}.Depth_Y / 2".format(P),
+                "{}.Height_Z".format(P), 0.0, 0.0, EXPLODE_Z["bovenblad"])
         kleuren.append((body, "hout"))
 
         nut_h = MOER_MATEN[draad][1]
         schacht_len = top_plaat_dikte + boven_dikte - cb_depth_num + 2.0 + nut_h / 2.0
-        ring_z_expr = "{}.Height_Z + {}.EndPlate_Thickness + {}.TopBoard_Thickness - {}.Counterbore_Depth".format(P, P, P, P)
+        ring_z_expr = "{}.Height_Z + {}.TopBoard_Thickness - {}.Counterbore_Depth".format(P, P, P)
         for suffix, px, py, ex_expr, ey_expr, _x, _y in hoeken:
             tp = _maak_eindplaat(doc, container, "EindplaatBoven_" + suffix, pb, ph, top_plaat_dikte, P)
-            _plaats(tp, P, (px, py, Hz), ex_expr, ey_expr, "{}.Height_Z".format(P), 0.0, 0.0, EXPLODE_Z["topplate"])
+            _plaats(tp, P, (px, py, Hz - top_plaat_dikte), ex_expr, ey_expr, "{}.Height_Z - {}.EndPlate_Thickness".format(P, P), 0.0, 0.0, EXPLODE_Z["topplate"])
             staal.append(tp); kleuren.append((tp, "staal"))
             tn = _maak_moer(doc, container, "MoerBoven_" + suffix, draad, P)
-            _plaats(tn, P, (px, py, Hz - nut_h), ex_expr, ey_expr, "{}.Height_Z - {}.Nut_Height".format(P, P), 0.0, 0.0, EXPLODE_Z["topplate"])
+            _plaats(tn, P, (px, py, Hz - top_plaat_dikte - nut_h), ex_expr, ey_expr, "{}.Height_Z - {}.EndPlate_Thickness - {}.Nut_Height".format(P, P, P), 0.0, 0.0, EXPLODE_Z["topplate"])
             staal.append(tn); kleuren.append((tn, "staal"))
             ring = _maak_sluitring(doc, container, "Sluitring_" + suffix, draad, P)
-            _plaats(ring, P, (px, py, Hz + top_plaat_dikte + boven_dikte - cb_depth_num), ex_expr, ey_expr, ring_z_expr, 0.0, 0.0, EXPLODE_Z["washer"])
+            _plaats(ring, P, (px, py, Hz + boven_dikte - cb_depth_num), ex_expr, ey_expr, ring_z_expr, 0.0, 0.0, EXPLODE_Z["washer"])
             staal.append(ring); kleuren.append((ring, "staal"))
             bout = _maak_inbusbout(doc, container, "Inbusbout_" + suffix, draad, P, schacht_len)
-            _plaats(bout, P, (px, py, Hz + top_plaat_dikte + boven_dikte - cb_depth_num + 2.0), ex_expr, ey_expr,
+            _plaats(bout, P, (px, py, Hz + boven_dikte - cb_depth_num + 2.0), ex_expr, ey_expr,
                     "({}) + 2 mm".format(ring_z_expr), 0.0, 0.0, EXPLODE_Z["screw"])
             kleuren.append((bout, "hardware"))
             dop = _maak_afdekdop(doc, container, "Afdekdop_" + suffix, draad, P)
-            _plaats(dop, P, (px, py, Hz + top_plaat_dikte + boven_dikte), ex_expr, ey_expr,
-                    "{}.Height_Z + {}.EndPlate_Thickness + {}.TopBoard_Thickness".format(P, P, P), 0.0, 0.0, EXPLODE_Z["covercap"])
+            _plaats(dop, P, (px, py, Hz + boven_dikte), ex_expr, ey_expr,
+                    "{}.Height_Z + {}.TopBoard_Thickness".format(P, P), 0.0, 0.0, EXPLODE_Z["covercap"])
             kleuren.append((dop, "plastic"))
 
     if params.LowerBoard_On:
